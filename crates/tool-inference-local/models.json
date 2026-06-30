@@ -1,0 +1,43 @@
+{
+  "models": [
+    {
+      "name": "inference.sentiment.distilbert.v1",
+      "path": "./models/distilbert-base-uncased-finetuned-sst-2-english/model.onnx",
+      "tokenizer_path": "./models/distilbert-base-uncased-finetuned-sst-2-english/tokenizer.json",
+      "type": "sentiment",
+      "labels": ["NEGATIVE", "POSITIVE"],
+      "max_tokens": 512,
+      "max_concurrency": 10,
+      "avg_latency_ms": 5,
+      "cost_per_call": 0.0,
+      "tags": ["sentiment", "fast"],
+      "description": "DistilBERT sentiment analysis model (SST-2). Fast and accurate sentiment classification for English text."
+    },
+    {
+      "name": "inference.ner.bert-base.v1",
+      "path": "./models/bert-base-NER/model.onnx",
+      "tokenizer_path": "./models/bert-base-NER/tokenizer.json",
+      "type": "tokenclassification",
+      "labels": ["O", "B-PER", "I-PER", "B-ORG", "I-ORG", "B-LOC", "I-LOC", "B-MISC", "I-MISC"],
+      "max_tokens": 512,
+      "max_concurrency": 5,
+      "avg_latency_ms": 15,
+      "cost_per_call": 0.0,
+      "tags": ["ner", "entities"],
+      "description": "BERT-based Named Entity Recognition. Extracts person names, organizations, locations, and miscellaneous entities."
+    },
+    {
+      "name": "inference.classify.topic.v1",
+      "path": "./models/topic-classifier/model.onnx",
+      "tokenizer_path": "./models/topic-classifier/tokenizer.json",
+      "type": "classification",
+      "labels": ["tech", "business", "health", "entertainment", "sports", "politics"],
+      "max_tokens": 256,
+      "max_concurrency": 20,
+      "avg_latency_ms": 3,
+      "cost_per_call": 0.0,
+      "tags": ["classification", "topic", "fast"],
+      "description": "Fast topic classification for news articles and blog posts. Categorizes text into 6 major topics."
+    }
+  ]
+}

@@ -1,0 +1,236 @@
+flow:
+  name: context_summarization_example.v1
+  description: "Example flow demonstrating automatic context summarization for long conversations with intelligent compression"
+  version: "1.0.0"
+  tags:
+    - example
+    - context
+    - summarization
+    - memory-management
+
+  inputs:
+    - name: session_id
+      type: string
+      required: true
+      description: "Session ID for conversation history"
+
+    - name: new_message
+      type: string
+      required: true
+      description: "New user message to process"
+
+    - name: max_context_tokens
+      type: number
+      required: false
+      description: "Maximum tokens for context (default: 2000)"
+
+  outputs:
+    - name: response
+      type: string
+      description: "Assistant response"
+    - name: context_stats
+      type: object
+      description: "Context management statistics"
+
+  script: |
+    // ===== CONTEXT SUMMARIZATION EXAMPLE =====
+    //
+    // This flow demonstrates:
+    // 1. Intelligent context management for long conversations
+    // 2. Automatic summarization when token budget exceeded
+    // 3. Multiple summarization strategies
+    // 4. Token estimation and budget tracking
+    // 5. Preserving recent context while summarizing old
+
+    let utcp = context.utcp();
+    let session_id = context.inputs.session_id;
+    let new_message = context.inputs.new_message;
+    let max_tokens = context.inputs.get("max_context_tokens", 2000).to_int();
+
+    context.log_info(`Managing context for session: ${session_id}`);
+
+    // ===== PHASE 1: FETCH CONVERSATION HISTORY =====
+    context.emit_partial(#{
+      stage: "fetch_history",
+      session: session_id
+    });
+
+    let history_result = utcp.invoke("context.parking.v1", #{
+      action: "fetch",
+      session_id: session_id,
+      history_limit: 100,  // Fetch large history to demonstrate summarization
+      include_metadata: true
+    }).await_output();
+
+    let history_array = try {
+      json_get_array(history_result, "history")
+    } catch {
+      []
+    };
+
+    let total_messages = history_array.len();
+    context.log_info(`Fetched ${total_messages} messages from history`);
+
+    // ===== PHASE 2: ESTIMATE TOKEN COUNT =====
+    // Rough estimation: 1 token ≈ 4 characters
+    let total_chars = 0;
+    for entry in history_array {
+      let content = json_get(entry, "content", "");
+      total_chars += content.len();
+    }
+
+    let estimated_tokens = total_chars / 4;
+    context.log_info(`Estimated context: ${estimated_tokens} tokens (max: ${max_tokens})`);
+
+    context.emit_partial(#{
+      stage: "token_estimation",
+      estimated_tokens: estimated_tokens,
+      max_tokens: max_tokens,
+      needs_summarization: estimated_tokens > max_tokens
+    });
+
+    // ===== PHASE 3: APPLY SUMMARIZATION IF NEEDED =====
+    let managed_context = "";
+    let summarization_applied = false;
+
+    if estimated_tokens > max_tokens {
+      context.log_info("Context exceeds budget, applying summarization");
+      summarization_applied = true;
+
+      // Strategy: Keep recent 5 messages, summarize the rest
+      let keep_recent = 5;
+
+      if total_messages <= keep_recent {
+        // No summarization needed
+        for entry in history_array {
+          let role = json_get(entry, "role", "user");
+          let content = json_get(entry, "content", "");
+          managed_context += `${role}: ${content}\n\n`;
+        }
+      } else {
+        // Split into old and recent
+        let split_point = total_messages - keep_recent;
+
+        // Build old messages text for summarization
+        let old_messages_text = "";
+        let idx = 0;
+        while idx < split_point {
+          let entry = history_array[idx];
+          let role = json_get(entry, "role", "user");
+          let content = json_get(entry, "content", "");
+          old_messages_text += `${role}: ${content}\n\n`;
+          idx += 1;
+        }
+
+        context.emit_partial(#{
+          stage: "summarizing",
+          messages_to_summarize: split_point
+        });
+
+        // Summarize old messages using LLM
+        let summary_result = utcp.invoke(context.get_llm(), #{
+          messages: [
+            #{
+              role: "system",
+              content: "You are a conversation summarizer. Provide a concise summary preserving key information, decisions, and context."
+            },
+            #{
+              role: "user",
+              content: `Summarize this conversation:\n\n${old_messages_text}`
+            }
+          ],
+          stream: false,
+          options: #{temperature: 0.3}  // Low temp for factual summary
+        }).await_output();
+
+        let summary = extract_text(summary_result);
+
+        // Build managed context: summary + recent messages
+        managed_context = `[Summary of ${split_point} earlier messages]\n${summary}\n\n[Recent messages]\n`;
+
+        idx = split_point;
+        while idx < total_messages {
+          let entry = history_array[idx];
+          let role = json_get(entry, "role", "user");
+          let content = json_get(entry, "content", "");
+          managed_context += `${role}: ${content}\n\n`;
+          idx += 1;
+        }
+      }
+    } else {
+      context.log_info("Context within budget, no summarization needed");
+
+      // Use full context
+      for entry in history_array {
+        let role = json_get(entry, "role", "user");
+        let content = json_get(entry, "content", "");
+        managed_context += `${role}: ${content}\n\n`;
+      }
+    }
+
+    // Re-estimate tokens after management
+    let managed_tokens = managed_context.len() / 4;
+    context.log_info(`Managed context: ${managed_tokens} tokens`);
+
+    // ===== PHASE 4: ADD NEW MESSAGE TO CONTEXT =====
+    managed_context += `user: ${new_message}\n\n`;
+
+    // ===== PHASE 5: GENERATE RESPONSE WITH MANAGED CONTEXT =====
+    context.emit_partial(#{
+      stage: "generating_response",
+      context_tokens: managed_tokens
+    });
+
+    let response_result = utcp.invoke(context.get_llm(), #{
+      messages: [
+        #{
+          role: "system",
+          content: "You are a helpful assistant with access to conversation history."
+        },
+        #{
+          role: "user",
+          content: managed_context
+        }
+      ],
+      stream: false,
+      options: #{temperature: 0.7}
+    }).await_output();
+
+    let response = extract_text(response_result);
+
+    // ===== PHASE 6: STORE NEW MESSAGES =====
+    let store_user = utcp.invoke("context.parking.v1", #{
+      action: "store",
+      session_id: session_id,
+      role: "user",
+      message: new_message
+    }).await_output();
+
+    let store_assistant = utcp.invoke("context.parking.v1", #{
+      action: "store",
+      session_id: session_id,
+      role: "assistant",
+      message: response
+    }).await_output();
+
+    // ===== RETURN RESULTS =====
+    #{
+      response: response,
+      context_stats: #{
+        total_messages: total_messages,
+        original_tokens: estimated_tokens,
+        managed_tokens: managed_tokens,
+        max_tokens: max_tokens,
+        summarization_applied: summarization_applied,
+        token_reduction_percent: if estimated_tokens > 0 {
+          ((estimated_tokens - managed_tokens) * 100.0) / estimated_tokens
+        } else {
+          0.0
+        },
+        within_budget: managed_tokens <= max_tokens
+      }
+    }
+
+  config:
+    timeout_seconds: 120
+    default_llm: "ollama.chat.llama3.2-1b.v1"

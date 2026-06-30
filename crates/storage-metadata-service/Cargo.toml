@@ -1,0 +1,50 @@
+[package]
+name = "storage-metadata-service"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Async runtime
+tokio = { version = "1.35", features = ["full"] }
+tokio-stream = "0.1"
+
+# Web framework
+axum = { version = "0.7", features = ["ws", "macros"] }
+tower = { version = "0.4", features = ["full"] }
+tower-http = { version = "0.5", features = ["cors", "trace", "compression-gzip"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Database
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "migrate"] }
+redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
+
+# UTCP client
+utcp-core = { path = "../utcp-core" }
+tonic = "0.12"
+prost = "0.13"
+
+# UUID and Time
+uuid = { version = "1.6", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Config
+dotenvy = "0.15"
+
+# Utilities
+anyhow = "1.0"
+thiserror = "1.0"
+async-trait = "0.1"
+
+# Validation
+validator = { version = "0.16", features = ["derive"] }
+
+[[bin]]
+name = "storage_metadata_service"
+path = "src/main.rs"

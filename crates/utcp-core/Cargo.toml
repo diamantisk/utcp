@@ -1,0 +1,61 @@
+[package]
+name = "utcp-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+prost = { workspace = true }
+prost-types = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+async-stream = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+bytes = { workspace = true }
+dashmap = { workspace = true }
+parking_lot = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tonic = { workspace = true }
+uuid = { workspace = true }
+tokio-stream = { workspace = true }
+tonic-reflection = { workspace = true }
+tower-http = { workspace = true }
+regex = { workspace = true }
+prometheus = { workspace = true }
+lazy_static = { workspace = true }
+jsonwebtoken = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+http-body-util = { workspace = true }
+thiserror = { workspace = true }
+fxhash = { workspace = true }
+chrono = { workspace = true }
+rand = "0.8"
+
+# Optional dependencies (feature-gated)
+redis = { workspace = true, optional = true }
+deadpool-redis = { workspace = true, optional = true }
+fastembed = { version = "4", optional = true }
+sqlx = { workspace = true, optional = true }
+pgvector = { workspace = true, optional = true }
+moka = { version = "0.12", optional = true, features = ["sync"] }
+qdrant-client = { version = "1.1", optional = true }
+
+[build-dependencies]
+tonic-build = { workspace = true }
+prost-build = { workspace = true }
+
+[features]
+default = []
+redis-backend = ["redis", "deadpool-redis"]
+fastembed = ["dep:fastembed"]
+postgres-backend = ["sqlx", "pgvector"]
+qdrant-backend = ["qdrant-client"]
+cache = ["moka"]
+full-features = ["redis-backend", "postgres-backend", "qdrant-backend", "fastembed", "cache"]
+
+[lib]
+name = "utcp_core"
+path = "src/lib.rs"

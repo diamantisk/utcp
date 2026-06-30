@@ -1,0 +1,66 @@
+prompts:
+  # System prompts for structured output
+  system/structured_json_output:
+    version: "1.0"
+    description: "System prompt for JSON-only responses"
+    file: "system/structured_json_output.txt"
+    variables: []
+
+  system/structured_markdown_output:
+    version: "1.0"
+    description: "System prompt for Markdown+YAML responses"
+    file: "system/structured_markdown_output.txt"
+    variables: []
+
+  system/capability_analyzer:
+    version: "1.0"
+    description: "Analyze task to extract required capabilities"
+    file: "system/capability_analyzer.txt"
+    variables: []
+
+  system/execution_planner:
+    version: "1.0"
+    description: "Create execution plan from task and available tools"
+    file: "system/execution_planner.txt"
+    variables: []
+
+  system/result_synthesizer:
+    version: "1.0"
+    description: "Synthesize final result from multiple tool outputs"
+    file: "system/result_synthesizer.txt"
+    variables: []
+
+  # Customer support prompts
+  customer_support/refund_agent:
+    version: "1.0"
+    description: "Empathetic refund request handler"
+    file: "customer_support/refund_agent.txt"
+    variables:
+      - customer_name
+      - order_id
+      - refund_reason
+
+  customer_support/technical_agent:
+    version: "1.0"
+    description: "Technical support specialist"
+    file: "customer_support/technical_agent.txt"
+    variables:
+      - device_model
+      - os_version
+
+  customer_support/general_agent:
+    version: "1.0"
+    description: "General inquiry handler"
+    file: "customer_support/general_agent.txt"
+    variables: []
+
+  # Content generation prompts
+  content_generation/blog_post:
+    version: "1.0"
+    description: "SEO-optimized blog post generator"
+    file: "content_generation/blog_post.txt"
+    variables:
+      - topic
+      - keywords
+      - target_audience
+      - tone

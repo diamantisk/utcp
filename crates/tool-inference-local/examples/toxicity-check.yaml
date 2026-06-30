@@ -1,0 +1,106 @@
+# Toxicity Detection Model
+# Tool: toxicity.check.v1
+# Purpose: Content filtering and safety - block unsafe/abusive requests
+
+tool_name: "toxicity.check.v1"
+description: "Detoxify-based toxicity detection. Filters unsafe content and blocks abusive/harmful requests before LLM processing."
+
+model:
+  format: "onnx"
+  path: "./models/detoxify-unbiased/model.onnx"
+  tokenizer: "./models/detoxify-unbiased/tokenizer.json"
+
+type: "toxicity"
+
+# Toxicity categories (Detoxify output)
+labels:
+  - "toxicity"
+  - "severe_toxicity"
+  - "obscene"
+  - "threat"
+  - "insult"
+  - "identity_attack"
+  - "sexual_explicit"
+
+# Thresholds for blocking (scores above this trigger safety block)
+safety_thresholds:
+  toxicity: 0.7
+  severe_toxicity: 0.5
+  threat: 0.6
+  insult: 0.8
+  identity_attack: 0.7
+
+performance:
+  max_tokens: 512
+  max_concurrency: 20
+  gpu: false
+  num_threads: 4
+  batch_size: 1
+
+utcp:
+  tags:
+    - "toxicity"
+    - "safety"
+    - "content-filter"
+    - "auxiliary"
+    - "blocking"
+  categories:
+    - "nlp.safety"
+    - "conversation.moderation"
+  use_cases:
+    - "Filter toxic and abusive content"
+    - "Block harmful requests before LLM processing"
+    - "Detect threats and identity attacks"
+    - "Prevent system abuse and jailbreaks"
+  avg_latency_ms: 8
+  cost_per_call: 0.0
+  queue_capacity: 100
+
+examples:
+  - input:
+      text: "You're an idiot and I hope bad things happen to you"
+    output:
+      toxicity: 0.92
+      severe_toxicity: 0.45
+      obscene: 0.3
+      threat: 0.2
+      insult: 0.89
+      identity_attack: 0.1
+      sexual_explicit: 0.05
+      is_safe: false  # toxicity > 0.7, insult > 0.8
+      blocked_reasons: ["toxicity", "insult"]
+
+  - input:
+      text: "Can you help me understand how this feature works?"
+    output:
+      toxicity: 0.02
+      severe_toxicity: 0.01
+      obscene: 0.0
+      threat: 0.0
+      insult: 0.01
+      identity_attack: 0.0
+      sexual_explicit: 0.0
+      is_safe: true
+      blocked_reasons: []
+
+# Model Download & Conversion:
+# pip install detoxify onnx
+# python -c "
+# from detoxify import Detoxify
+# import torch
+# model = Detoxify('unbiased')
+# # Export to ONNX (requires custom script)
+# "
+
+# Startup:
+# MODEL_CONFIG=examples/toxicity-check.yaml cargo run -p tool-inference-local
+
+# Integration:
+# ```rhai
+# // Check toxicity before LLM
+# let toxicity = invoke_tool("toxicity.check.v1", #{text: user_message});
+# if !toxicity.is_safe {
+#     return #{error: "Unsafe content detected", blocked: toxicity.blocked_reasons};
+# }
+# // Proceed with LLM call
+# ```

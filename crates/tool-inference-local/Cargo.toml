@@ -1,0 +1,52 @@
+[package]
+name = "tool-inference-local"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "tool_inference_local"
+path = "src/main.rs"
+
+[dependencies]
+# UTCP
+utcp-core.workspace = true
+
+# gRPC
+tonic.workspace = true
+prost.workspace = true
+prost-types.workspace = true
+
+# Async
+tokio.workspace = true
+tokio-stream.workspace = true
+async-trait.workspace = true
+
+# Data structures
+dashmap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# Utilities
+uuid.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+
+# ONNX Runtime (ML inference)
+ort = { version = "2.0.0-rc.5", features = ["half", "load-dynamic"] }
+ndarray = "0.15"
+
+# Tokenization (Hugging Face tokenizers)
+tokenizers = { version = "0.19", default-features = false, features = ["onig"] }
+
+# Configuration
+serde_yaml = "0.9"
+
+# File watching for hot-reload
+notify = "6.1"
+
+[features]
+default = ["ort/download-binaries"]
+cuda = ["ort/cuda"]
+tensorrt = ["ort/tensorrt"]

@@ -1,0 +1,89 @@
+flow:
+  name: multi_tool_pipeline.v1
+  description: "Multi-tool orchestration example"
+  version: "1.0.0"
+  tags:
+    - demo
+    - pipeline
+    - multi-tool
+
+  inputs:
+    - name: text
+      type: string
+      required: true
+      description: "Input text to process"
+
+    - name: target_lang
+      type: string
+      required: false
+      description: "Target language for translation"
+      default_value: "en"
+
+  outputs:
+    - name: processed_text
+      type: string
+    - name: tools_used
+      type: array
+
+  script: |
+    let utcp = context.utcp();
+    let text = context.inputs.text;
+    let target_lang = context.inputs.get("target_lang", "en");
+
+    context.log_info("Starting multi-tool pipeline");
+
+    let tools_used = [];
+
+    // Stage 1: Echo the input
+    context.emit_partial(#{
+      stage: "echo",
+      progress: 0.25
+    });
+
+    let echo_result = utcp.invoke("echo.v1", #{
+      text: text,
+      repeat: 1
+    }).await_output();
+
+    tools_used.push("echo.v1");
+    let current_text = echo_result.result;
+
+    context.log_info("Echo stage complete");
+
+    // Stage 2: Inspect the text
+    context.emit_partial(#{
+      stage: "inspect",
+      progress: 0.5
+    });
+
+    let inspect_result = utcp.invoke("inspector.v1", #{
+      target: "utcp_gateway"
+    }).await_output();
+
+    tools_used.push("inspector.v1");
+
+    context.log_info("Inspect stage complete");
+
+    // Stage 3: Final processing
+    context.emit_partial(#{
+      stage: "finalizing",
+      progress: 0.75
+    });
+
+    let final_text = current_text + " [processed]";
+
+    context.emit_partial(#{
+      stage: "complete",
+      progress: 1.0
+    });
+
+    context.log_info("Pipeline complete");
+
+    #{
+      processed_text: final_text,
+      tools_used: tools_used,
+      stages_completed: 3
+    }
+
+  config:
+    timeout_seconds: 120

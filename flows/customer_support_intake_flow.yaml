@@ -1,0 +1,331 @@
+flow:
+  name: customer_support_intake.v1
+  description: |
+    Customer support intake flow with webhook-based routing.
+
+    Use cases:
+    1. Inbound webhook from support system (Zendesk, Intercom, etc.)
+    2. Flow categorizes issue using LLM
+    3. Routes to appropriate team
+    4. For complex issues: suspends and waits for agent response
+    5. Agent responds via webhook → flow resumes
+    6. Flow synthesizes response and sends back to customer
+
+    Webhook format (initial):
+    POST /orchestrator/v1/execute_flow
+    {
+      "flow_name": "customer_support_intake.v1",
+      "inputs": {
+        "customer_email": "user@example.com",
+        "subject": "Cannot login to account",
+        "message": "I've tried resetting my password but...",
+        "ticket_id": "TICKET-12345"
+      }
+    }
+
+    Webhook format (resume):
+    POST /api/resume/{resume_token}
+    {
+      "agent_name": "Sarah Johnson",
+      "agent_response": "I've reset your account. Please try...",
+      "resolution": "password_reset",
+      "closed": false
+    }
+  version: "1.0.0"
+  tags:
+    - customer-support
+    - webhook
+    - routing
+    - llm
+    - triage
+
+  inputs:
+    - name: customer_email
+      type: string
+      required: true
+      description: "Customer email address"
+
+    - name: subject
+      type: string
+      required: true
+      description: "Issue subject"
+
+    - name: message
+      type: string
+      required: true
+      description: "Customer's message"
+
+    - name: ticket_id
+      type: string
+      required: false
+      description: "External ticket system ID"
+
+    - name: priority
+      type: string
+      required: false
+      description: "low, medium, high, urgent"
+
+  outputs:
+    - name: category
+      type: string
+      description: "Issue category"
+    - name: routed_to
+      type: string
+      description: "Team or agent"
+    - name: response_sent
+      type: boolean
+      description: "Whether response was sent to customer"
+    - name: resolution
+      type: string
+      description: "How issue was resolved"
+
+  script: |
+    // ===== CUSTOMER SUPPORT INTAKE FLOW =====
+
+    let start_time = timestamp();
+    let utcp = context.utcp();
+
+    context.log_info("=== Customer Support Intake Started ===");
+    context.log_info(`Customer: ${context.inputs.customer_email}`);
+    context.log_info(`Subject: ${context.inputs.subject}`);
+
+    let ticket_id = context.inputs.get("ticket_id", `AUTO_${uuid()}`);
+    let priority = context.inputs.get("priority", "medium");
+
+    // ===== PHASE 1: CATEGORIZE ISSUE USING LLM =====
+    if (!context.is_resumed()) {
+        context.log_info("📋 Categorizing issue with LLM...");
+
+        context.emit_partial(#{
+            stage: "categorizing",
+            ticket_id: ticket_id
+        });
+
+        let llm = context.get_llm();
+        context.log_info(`Using LLM: ${llm}`);
+
+        let categorization_prompt = `Analyze this customer support ticket and categorize it.
+
+Customer: ${context.inputs.customer_email}
+Subject: ${context.inputs.subject}
+Message: ${context.inputs.message}
+
+Respond with a JSON object:
+{
+  "category": "billing|technical|account|general",
+  "urgency": "low|medium|high|urgent",
+  "requires_agent": true/false,
+  "suggested_response": "..." (if requires_agent is false)
+}`;
+
+        let llm_result = try {
+            utcp.invoke(llm, #{
+                messages: [
+                    #{role: "user", content: categorization_prompt}
+                ],
+                temperature: 0.3,
+                max_tokens: 500
+            }).await_output()
+        } catch (err) {
+            context.log_error(`LLM categorization failed: ${err}`);
+            // Fallback: require agent for safety
+            #{
+                category: "general",
+                urgency: "medium",
+                requires_agent: true,
+                suggested_response: ""
+            }
+        };
+
+        // Parse LLM response
+        let llm_text = extract_text(llm_result);
+        context.log_info(`LLM response: ${llm_text}`);
+
+        let categorization = try {
+            parse_json(llm_text)
+        } catch (err) {
+            context.log_warn(`Failed to parse LLM JSON: ${err}`);
+            #{
+                category: "general",
+                urgency: "medium",
+                requires_agent: true
+            }
+        };
+
+        let category = json_get(categorization, "category", "general");
+        let urgency = json_get(categorization, "urgency", "medium");
+        let requires_agent = json_get(categorization, "requires_agent", true);
+        let suggested_response = json_get(categorization, "suggested_response", "");
+
+        context.log_info(`Category: ${category}`);
+        context.log_info(`Urgency: ${urgency}`);
+        context.log_info(`Requires agent: ${requires_agent}`);
+
+        // ===== PHASE 2: AUTO-RESPOND IF SIMPLE =====
+        if (!requires_agent && suggested_response != "") {
+            context.log_info("✅ Auto-responding (simple issue)");
+
+            context.emit_partial(#{
+                stage: "auto_responding",
+                category: category
+            });
+
+            // Send auto-response via webhook
+            // In production: call email API, ticketing system API, etc.
+            context.log_info("Sending auto-response to customer...");
+            context.log_info(`Response: ${suggested_response}`);
+
+            return #{
+                category: category,
+                urgency: urgency,
+                routed_to: "auto_response",
+                response_sent: true,
+                resolution: "auto_resolved",
+                suggested_response: suggested_response,
+                processing_time_seconds: (timestamp() - start_time)
+            };
+        }
+
+        // ===== PHASE 3: ROUTE TO AGENT AND SUSPEND =====
+        context.log_info("👤 Routing to human agent...");
+
+        context.emit_partial(#{
+            stage: "routing_to_agent",
+            category: category,
+            urgency: urgency
+        });
+
+        // Determine routing
+        let routed_to = if category == "billing" {
+            "billing_team@company.com"
+        } else if category == "technical" {
+            "tech_support@company.com"
+        } else if category == "account" {
+            "account_team@company.com"
+        } else {
+            "general_support@company.com"
+        };
+
+        context.log_info(`Routing to: ${routed_to}`);
+
+        // Generate correlation ID
+        let correlation_id = `ticket_${ticket_id}`;
+
+        // Prepare suspension context
+        let suspend_context = #{
+            ticket_id: ticket_id,
+            customer_email: context.inputs.customer_email,
+            subject: context.inputs.subject,
+            message: context.inputs.message,
+            category: category,
+            urgency: urgency,
+            routed_to: routed_to,
+            created_at: start_time,
+            correlation_id: correlation_id
+        };
+
+        // Suspend flow (7 days TTL)
+        let token = context.suspend_for_webhook(
+            correlation_id,
+            suspend_context,
+            604800  // 7 days
+        );
+
+        context.log_info(`Flow suspended with token: ${token}`);
+
+        // Send notification to support team
+        // In production: create ticket in Zendesk, Intercom, etc.
+        context.log_info(`📧 Notifying ${routed_to}...`);
+
+        let resume_url = `http://localhost:8081/api/resume/${token}`;
+
+        context.log_info(`Agent should respond via: POST ${resume_url}`);
+        context.log_info(`Payload: {"agent_name": "...", "agent_response": "...", "resolution": "..."}`);
+
+        return #{
+            status: "pending_agent",
+            ticket_id: ticket_id,
+            category: category,
+            urgency: urgency,
+            routed_to: routed_to,
+            resume_token: token,
+            correlation_id: correlation_id,
+            resume_url: resume_url,
+            instructions: `Agent should POST response to ${resume_url}`,
+            expires_in_days: 7
+        };
+    }
+
+    // ===== PHASE 4: RESUME WITH AGENT RESPONSE =====
+    else {
+        context.log_info("✅ Flow resumed with agent response!");
+
+        let resume_data = context.get_resume_data();
+        let agent_name = resume_data.get("agent_name", "Agent");
+        let agent_response = resume_data.get("agent_response", "");
+        let resolution = resume_data.get("resolution", "other");
+        let closed = resume_data.get("closed", false);
+
+        context.log_info(`Agent: ${agent_name}`);
+        context.log_info(`Resolution: ${resolution}`);
+        context.log_info(`Closed: ${closed}`);
+
+        // ===== PHASE 5: ENHANCE RESPONSE WITH LLM (Optional) =====
+        let final_response = agent_response;
+
+        if (agent_response != "") {
+            context.log_info("✨ Enhancing response with LLM...");
+
+            let llm = context.get_llm();
+
+            let enhancement_prompt = `You are a customer support AI. Enhance this agent response to be more friendly and professional:
+
+Agent response: ${agent_response}
+
+Make it warm, clear, and helpful. Keep technical details but add empathy.`;
+
+            let enhanced_result = try {
+                utcp.invoke(llm, #{
+                    messages: [
+                        #{role: "user", content: enhancement_prompt}
+                    ],
+                    temperature: 0.7,
+                    max_tokens: 500
+                }).await_output()
+            } catch (err) {
+                context.log_warn(`LLM enhancement failed: ${err}`);
+                agent_response  // Use original on error
+            };
+
+            final_response = try {
+                extract_text(enhanced_result)
+            } catch {
+                agent_response
+            };
+
+            context.log_info("Response enhanced");
+        }
+
+        // ===== PHASE 6: SEND RESPONSE TO CUSTOMER =====
+        context.log_info("📧 Sending response to customer...");
+
+        // In production: send via email API, ticketing system, etc.
+        context.log_info(`To: ${context.inputs.customer_email}`);
+        context.log_info(`Subject: Re: ${context.inputs.subject}`);
+        context.log_info(`Response: ${final_response}`);
+
+        let processing_time = timestamp() - start_time;
+
+        return #{
+            ticket_id: ticket_id,
+            category: resume_data.get("category", "general"),
+            urgency: resume_data.get("urgency", "medium"),
+            routed_to: resume_data.get("routed_to", "unknown"),
+            agent_name: agent_name,
+            resolution: resolution,
+            response_sent: true,
+            closed: closed,
+            final_response: final_response,
+            processing_time_seconds: processing_time
+        };
+    }

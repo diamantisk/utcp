@@ -1,0 +1,225 @@
+flow:
+  name: long_running_task.v1
+  description: |
+    Long-running task workflow with suspension/resumption.
+
+    Use case: Video transcription that takes hours to complete.
+    1. User uploads video
+    2. Flow starts transcription job (external service)
+    3. Flow suspends with correlation ID
+    4. External service posts webhook when done
+    5. Flow resumes, processes transcription, returns result
+
+    Webhook format:
+    POST /api/resume/{resume_token}
+    {
+      "job_id": "transcode_12345",
+      "status": "completed",
+      "output_url": "https://cdn.example.com/output.mp4",
+      "duration_seconds": 3600,
+      "completed_at": "2024-01-15T14:30:00Z"
+    }
+  version: "1.0.0"
+  tags:
+    - long-running
+    - async
+    - webhook
+    - video
+    - transcription
+
+  inputs:
+    - name: video_url
+      type: string
+      required: true
+      description: "URL of video to process"
+
+    - name: output_format
+      type: string
+      required: false
+      description: "Desired output format (mp4, webm, etc.)"
+
+    - name: webhook_callback_url
+      type: string
+      required: false
+      description: "URL to notify when complete"
+
+  outputs:
+    - name: status
+      type: string
+      description: "processing, completed, failed"
+    - name: output_url
+      type: string
+      description: "URL of processed video"
+    - name: duration_seconds
+      type: number
+      description: "Processing duration"
+
+  script: |
+    // ===== LONG-RUNNING TASK WORKFLOW =====
+
+    let start_time = timestamp();
+    let utcp = context.utcp();
+
+    context.log_info("=== Long-Running Task Flow Started ===");
+    context.log_info(`Video URL: ${context.inputs.video_url}`);
+
+    let output_format = context.inputs.get("output_format", "mp4");
+
+    // ===== PHASE 1: VALIDATE INPUT =====
+    if (context.inputs.video_url == "") {
+        context.log_error("Missing video URL");
+        return #{
+            status: "failed",
+            error: "video_url is required"
+        };
+    }
+
+    // ===== PHASE 2: CHECK IF RESUMED =====
+    if (context.is_resumed()) {
+        context.log_info("✅ Flow resumed - processing job completed!");
+
+        let resume_data = context.get_resume_data();
+        let job_id = resume_data.get("job_id", "unknown");
+        let job_status = resume_data.get("status", "unknown");
+        let output_url = resume_data.get("output_url", "");
+        let processing_duration = resume_data.get("duration_seconds", 0);
+        let completed_at = resume_data.get("completed_at", "");
+
+        context.log_info(`Job ID: ${job_id}`);
+        context.log_info(`Status: ${job_status}`);
+        context.log_info(`Processing took: ${processing_duration}s`);
+
+        if (job_status == "completed") {
+            context.log_info(`Output available at: ${output_url}`);
+
+            // Post-processing: Generate thumbnail using script runner
+            context.log_info("Generating thumbnail...");
+            try {
+                let thumbnail_result = utcp.invoke("script_runner.v1", #{
+                    script: "echo 'Thumbnail generated: ${output_url}.thumb.jpg'"
+                }).await_output();
+
+                context.log_info(`Thumbnail result: ${thumbnail_result}`);
+            } catch (err) {
+                context.log_warn(`Thumbnail generation failed: ${err}`);
+            }
+
+            // Send completion notification if webhook provided
+            let callback_url = context.inputs.get("webhook_callback_url", "");
+            if (callback_url != "") {
+                context.log_info("Sending completion notification...");
+
+                try {
+                    utcp.invoke("webhook_processor.v1", #{
+                        action: "send",
+                        url: callback_url,
+                        payload: #{
+                            event: "video_processing_complete",
+                            job_id: job_id,
+                            video_url: context.inputs.video_url,
+                            output_url: output_url,
+                            format: output_format,
+                            duration_seconds: processing_duration,
+                            completed_at: completed_at
+                        }
+                    }).await_output();
+
+                    context.log_info("Notification sent successfully");
+                } catch (err) {
+                    context.log_warn(`Notification failed: ${err}`);
+                }
+            }
+
+            return #{
+                status: "completed",
+                job_id: job_id,
+                output_url: output_url,
+                format: output_format,
+                processing_duration_seconds: processing_duration,
+                completed_at: completed_at,
+                total_elapsed_seconds: (timestamp() - start_time)
+            };
+
+        } else if (job_status == "failed") {
+            context.log_error(`Job failed: ${resume_data.get("error", "unknown error")}`);
+
+            return #{
+                status: "failed",
+                job_id: job_id,
+                error: resume_data.get("error", "Processing failed"),
+                duration_seconds: processing_duration
+            };
+
+        } else {
+            context.log_warn(`Unexpected job status: ${job_status}`);
+
+            return #{
+                status: "unknown",
+                job_id: job_id,
+                raw_status: job_status
+            };
+        }
+
+    } else {
+        // ===== PHASE 3: START JOB AND SUSPEND =====
+        context.log_info("🚀 Starting video processing job...");
+
+        // Simulate starting external transcoding job
+        // In production, this would call AWS MediaConvert, FFmpeg service, etc.
+        let job_id = `job_${uuid()}`;
+
+        context.log_info(`Job created: ${job_id}`);
+        context.log_info(`Processing video: ${context.inputs.video_url}`);
+        context.log_info(`Output format: ${output_format}`);
+
+        // Generate correlation ID for webhook routing
+        let correlation_id = `video_${job_id}`;
+
+        // Prepare suspension context
+        let suspend_context = #{
+            job_id: job_id,
+            video_url: context.inputs.video_url,
+            output_format: output_format,
+            started_at: start_time,
+            correlation_id: correlation_id
+        };
+
+        // Suspend flow (48 hour TTL for long processing)
+        let token = context.suspend_for_webhook(
+            correlation_id,
+            suspend_context,
+            172800  // 48 hours
+        );
+
+        context.log_info(`Flow suspended with token: ${token}`);
+
+        // In production, pass this resume token to external service
+        // External service will call: POST /api/resume/{token} when done
+        let resume_url = `http://localhost:8081/api/resume/${token}`;
+
+        context.log_info(`External service should POST to: ${resume_url}`);
+        context.log_info(`With payload: {"job_id": "${job_id}", "status": "completed", "output_url": "...", "duration_seconds": 3600}`);
+
+        // Simulate calling external service (in production, this would be real API call)
+        context.log_info("📡 Calling external video processing service...");
+
+        // Example: AWS MediaConvert, FFmpeg service, etc.
+        // POST https://video-api.example.com/jobs
+        // {
+        //   "input_url": "...",
+        //   "output_format": "mp4",
+        //   "callback_url": resume_url
+        // }
+
+        return #{
+            status: "processing",
+            job_id: job_id,
+            resume_token: token,
+            correlation_id: correlation_id,
+            resume_url: resume_url,
+            instructions: `External service should POST to ${resume_url} when complete`,
+            expires_in_hours: 48,
+            video_url: context.inputs.video_url,
+            output_format: output_format
+        };
+    }

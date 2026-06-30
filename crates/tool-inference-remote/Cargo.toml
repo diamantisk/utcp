@@ -1,0 +1,49 @@
+[package]
+name = "tool-inference-remote"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "tool_inference_remote"
+path = "src/main.rs"
+
+[dependencies]
+# UTCP Core
+utcp-core = { path = "../utcp-core" }
+
+# Async runtime
+tokio = { version = "1.42", features = ["full"] }
+tokio-stream = "0.1"
+
+# HTTP client with retry support
+reqwest = { version = "0.12", features = ["json", "stream"] }
+reqwest-middleware = "0.4"
+reqwest-retry = "0.7"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+
+# Error handling
+anyhow = "1.0"
+thiserror = "2.0"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Utilities
+uuid = { version = "1.11", features = ["v4", "serde"] }
+bytes = "1.9"
+futures = "0.3"
+async-trait = "0.1"
+
+# Circuit breaker
+failsafe = "1.3"
+
+# Base64 for auth headers
+base64 = "0.22"
+
+[dev-dependencies]
+mockito = "1.5"

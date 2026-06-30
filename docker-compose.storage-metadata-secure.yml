@@ -1,0 +1,227 @@
+# Docker Compose - Secure Storage Metadata Setup
+# This configuration demonstrates proper security with Nginx proxy
+# - Storage Metadata Service port NOT exposed publicly
+# - Nginx proxy blocks /api/* endpoints
+# - Only health check accessible from internet
+
+version: '3.8'
+
+services:
+  # Nginx Proxy (Front proxy for security)
+  nginx-proxy:
+    image: nginx:alpine
+    container_name: storage-proxy
+    ports:
+      - "80:80"   # Public HTTP
+      - "443:443" # Public HTTPS (if you add SSL certs)
+    volumes:
+      - ./nginx/storage-metadata.conf:/etc/nginx/conf.d/storage-metadata.conf:ro
+      - ./nginx/logs:/var/log/nginx
+    depends_on:
+      - storage-metadata
+    networks:
+      - public
+      - storage-internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15
+    container_name: storage-postgres
+    environment:
+      POSTGRES_DB: storage_metadata
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - storage-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: storage-redis
+    command: redis-server --requirepass ${REDIS_PASSWORD:-changeme}
+    volumes:
+      - redis_data:/data
+    networks:
+      - storage-internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # UTCP Gateway
+  utcp-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    container_name: utcp-gateway
+    ports:
+      - "50051:50051"  # gRPC port (can be behind firewall with proper rules)
+    environment:
+      RUST_LOG: info
+      UTCP_ADDR: 0.0.0.0:50051
+      UTCP_NODE_ID: gateway-1
+    networks:
+      - storage-internal
+      - public
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=:50051"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Storage Metadata Service (INTERNAL ONLY - NO PUBLIC PORT!)
+  storage-metadata:
+    build:
+      context: .
+      dockerfile: crates/storage-metadata-service/Dockerfile
+    container_name: storage-metadata
+    # ❌ DO NOT EXPOSE PORT PUBLICLY!
+    # ports:
+    #   - "9100:9100"  # REMOVE THIS - use nginx proxy instead
+    environment:
+      RUST_LOG: info
+      METADATA_LISTEN_ADDR: 0.0.0.0:9100
+      METADATA_PUBLIC_URL: http://storage-metadata.example.com  # Nginx proxy URL
+      METADATA_POSTGRES_URL: postgresql://postgres:${POSTGRES_PASSWORD:-changeme}@postgres:5432/storage_metadata
+      METADATA_REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
+      METADATA_UTCP_GATEWAY: http://utcp-gateway:50051
+      METADATA_DEFAULT_UPLOAD_TTL_SECS: 3600
+      METADATA_MAX_UPLOAD_SIZE_BYTES: 5368709120  # 5GB
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      utcp-gateway:
+        condition: service_healthy
+    networks:
+      - storage-internal  # Internal network ONLY
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9100/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # MinIO (S3-compatible storage)
+  minio:
+    image: minio/minio:latest
+    container_name: storage-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"  # S3 API
+      - "9001:9001"  # Console
+    volumes:
+      - minio_data:/data
+    networks:
+      - storage-internal
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Upload Proxy Service (for local filesystem backend)
+  upload-proxy:
+    build:
+      context: .
+      dockerfile: crates/upload-proxy-service/Dockerfile
+    container_name: upload-proxy-service
+    # Only expose if you need direct uploads (not recommended in production)
+    # ports:
+    #   - "8090:8090"
+    environment:
+      RUST_LOG: info
+      UPLOAD_PROXY_LISTEN_ADDR: 0.0.0.0:8090
+      UPLOAD_PROXY_STORAGE_BASE_PATH: /var/uploads
+      UPLOAD_PROXY_MAX_UPLOAD_SIZE_BYTES: 10737418240
+    volumes:
+      - upload_data:/var/uploads
+    networks:
+      - storage-internal
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8090/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Storage Worker (tool-storage with multi-backend support)
+  storage-worker:
+    build:
+      context: .
+      dockerfile: crates/tool-storage/Dockerfile
+    container_name: storage-worker
+    environment:
+      RUST_LOG: info
+      UTCP_ADDR: http://utcp-gateway:50051
+      UTCP_INSTANCE_ID: storage-worker-1
+      STORAGE_WORKER_CONFIG: /config/storage-worker.yaml
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+    volumes:
+      - ./crates/tool-storage/config:/config:ro
+      - upload_data:/var/uploads
+    depends_on:
+      utcp-gateway:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      upload-proxy:
+        condition: service_healthy
+    networks:
+      - storage-internal
+    restart: unless-stopped
+
+  # Storage Metadata Worker (UTCP wrapper - THE ONLY WAY TO ACCESS API)
+  storage-metadata-worker:
+    build:
+      context: .
+      dockerfile: crates/storage-metadata-worker/Dockerfile
+    container_name: storage-metadata-worker
+    environment:
+      RUST_LOG: info
+      UTCP_ADDR: http://utcp-gateway:50051
+      UTCP_INSTANCE_ID: storage-metadata-worker-1
+      METADATA_SERVICE_URL: http://storage-metadata:9100  # Internal URL
+    depends_on:
+      utcp-gateway:
+        condition: service_healthy
+      storage-metadata:
+        condition: service_healthy
+    networks:
+      - storage-internal
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  upload_data:
+
+networks:
+  # Public network (for internet-facing services)
+  public:
+    driver: bridge
+
+  # Internal network (isolated from internet)
+  storage-internal:
+    driver: bridge
+    internal: false  # Set to true to completely isolate from internet

@@ -1,0 +1,179 @@
+# Named Entity Recognition Model
+# Tool: ner.extract.v1
+# Purpose: Extract entities (persons, organizations, locations) for context enrichment
+
+tool_name: "ner.extract.v1"
+description: "BERT-based Named Entity Recognition. Extracts persons, organizations, locations, and other entities for conversation context enrichment."
+
+model:
+  format: "onnx"
+  path: "./models/bert-base-NER/model.onnx"
+  tokenizer: "./models/bert-base-NER/tokenizer.json"
+
+type: "token-classification"
+
+# NER labels (IOB2 format)
+labels:
+  - "O"          # Outside any entity
+  - "B-PER"      # Beginning of person name
+  - "I-PER"      # Inside person name
+  - "B-ORG"      # Beginning of organization
+  - "I-ORG"      # Inside organization
+  - "B-LOC"      # Beginning of location
+  - "I-LOC"      # Inside location
+  - "B-MISC"     # Beginning of miscellaneous entity
+  - "I-MISC"     # Inside miscellaneous entity
+
+performance:
+  max_tokens: 512
+  max_concurrency: 15  # NER is slower than classification
+  gpu: false
+  num_threads: 4
+  batch_size: 1
+
+utcp:
+  tags:
+    - "ner"
+    - "entities"
+    - "auxiliary"
+    - "context"
+    - "extraction"
+  categories:
+    - "nlp.ner"
+    - "conversation.context"
+  use_cases:
+    - "Extract named entities from user messages"
+    - "Identify persons, organizations, and locations"
+    - "Enrich conversation context with structured data"
+    - "Build knowledge graph from conversations"
+  avg_latency_ms: 12
+  cost_per_call: 0.0
+  queue_capacity: 80
+
+examples:
+  - input:
+      text: "Elon Musk founded SpaceX in California and later moved operations to Texas."
+    output:
+      entities:
+        - text: "Elon Musk"
+          label: "PER"
+          start: 0
+          end: 9
+          confidence: 0.998
+        - text: "SpaceX"
+          label: "ORG"
+          start: 18
+          end: 24
+          confidence: 0.995
+        - text: "California"
+          label: "LOC"
+          start: 28
+          end: 38
+          confidence: 0.992
+        - text: "Texas"
+          label: "LOC"
+          start: 70
+          end: 75
+          confidence: 0.989
+
+  - input:
+      text: "I work at Microsoft in Seattle and I'm meeting with Satya next week."
+    output:
+      entities:
+        - text: "Microsoft"
+          label: "ORG"
+          start: 10
+          end: 19
+          confidence: 0.997
+        - text: "Seattle"
+          label: "LOC"
+          start: 23
+          end: 30
+          confidence: 0.993
+        - text: "Satya"
+          label: "PER"
+          start: 52
+          end: 57
+          confidence: 0.885
+
+# Model: dslim/bert-base-NER
+# Conversion:
+# python convert_to_onnx.py dslim/bert-base-NER ./models --task token-classification
+
+# Startup:
+# MODEL_CONFIG=examples/ner-extract.yaml cargo run -p tool-inference-local
+
+# Orchestrator Integration:
+# ```rhai
+# // Extract entities for context enrichment
+# let entities = invoke_tool("ner.extract.v1", #{text: user_message});
+#
+# // Build context summary
+# let persons = entities.entities.filter(|e| e.label == "PER").map(|e| e.text);
+# let orgs = entities.entities.filter(|e| e.label == "ORG").map(|e| e.text);
+# let locations = entities.entities.filter(|e| e.label == "LOC").map(|e| e.text);
+#
+# // Inject into LLM context
+# let context = `Detected entities: People: ${persons.join(", ")}, Organizations: ${orgs.join(", ")}, Locations: ${locations.join(", ")}`;
+#
+# let response = invoke_tool("openai.chat.gpt4.v1", #{
+#     messages: [
+#         #{role: "system", content: `You are a helpful assistant. ${context}`},
+#         #{role: "user", content: user_message}
+#     ]
+# });
+# ```
+#
+# Parallel Execution Example:
+# ```rhai
+# // Run all auxiliary models in parallel
+# let results = parallel([
+#     || invoke_tool("sentiment.analyze.v1", #{text: user_message}),
+#     || invoke_tool("emotion.detect.v1", #{text: user_message}),
+#     || invoke_tool("intent.classify.v1", #{text: user_message}),
+#     || invoke_tool("ner.extract.v1", #{text: user_message}),
+#     || invoke_tool("toxicity.check.v1", #{text: user_message})
+# ]);
+#
+# // Total latency: max(3ms, 6ms, 4ms, 12ms, 8ms) = ~15ms (parallel execution!)
+# // vs ~33ms if sequential
+#
+# let sentiment = results[0];
+# let emotion = results[1];
+# let intent = results[2];
+# let entities = results[3];
+# let toxicity = results[4];
+#
+# // Block if toxic
+# if !toxicity.is_safe {
+#     return #{error: "Unsafe content", blocked: toxicity.blocked_reasons};
+# }
+#
+# // Route based on intent
+# if intent.label == "cancel_subscription" {
+#     // Retention flow
+#     return invoke_tool("retention.agent.v1", #{
+#         user_message: user_message,
+#         sentiment: sentiment,
+#         emotion: emotion
+#     });
+# }
+#
+# // Adaptive LLM response
+# let system_prompt = `
+# User context:
+# - Sentiment: ${sentiment.sentiment} (${sentiment.confidence})
+# - Emotion: ${emotion.primary_emotion} (${emotion.confidence})
+# - Intent: ${intent.label}
+# - Entities: ${entities.entities.map(|e| e.text).join(", ")}
+#
+# Adjust your tone and response accordingly.
+# `;
+#
+# invoke_tool("openai.chat.gpt4.v1", #{
+#     messages: [
+#         #{role: "system", content: system_prompt},
+#         #{role: "user", content: user_message}
+#     ]
+# });
+# ```

@@ -1,0 +1,46 @@
+# Google Gemini Models Configuration
+# KEY RESOLUTION: BYOAPI > tenant_api_key > GOOGLE_GEMINI_API_KEY env var
+
+api_key: null
+
+tools:
+  gemini-1.5-pro:
+    enabled: true
+    model: "gemini-1.5-pro"
+    alias: "gemini15-pro"
+    description: "Google Gemini 1.5 Pro - Most capable model with long context"
+    tags:
+      - llm
+      - google
+      - gemini
+      - function-calling
+    default_params:
+      temperature: 0.7
+      maxOutputTokens: 8192
+
+  gemini-1.5-flash:
+    enabled: true
+    model: "gemini-1.5-flash"
+    alias: "gemini15-flash"
+    description: "Google Gemini 1.5 Flash - Fast and efficient"
+    tags:
+      - llm
+      - google
+      - gemini
+      - function-calling
+    default_params:
+      temperature: 0.7
+      maxOutputTokens: 8192
+
+  gemini-1.0-pro:
+    enabled: false
+    model: "gemini-1.0-pro"
+    alias: "gemini10-pro"
+    description: "Google Gemini 1.0 Pro - Previous generation"
+    tags:
+      - llm
+      - google
+      - gemini
+    default_params:
+      temperature: 0.7
+      maxOutputTokens: 2048

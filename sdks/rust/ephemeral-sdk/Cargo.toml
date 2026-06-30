@@ -1,0 +1,64 @@
+[package]
+name = "utcp-ephemeral-sdk"
+version = "0.1.0"
+edition = "2021"
+authors = ["UTCP Team"]
+description = "Rust SDK for UTCP Ephemeral Gateway - Client-side tool registration"
+license = "MIT"
+repository = "https://github.com/diamantisk/utcp_gateway"
+keywords = ["utcp", "grpc", "tools", "distributed", "ephemeral"]
+categories = ["network-programming", "api-bindings"]
+
+[dependencies]
+# Core async runtime
+tokio = { version = "1.42", features = ["full"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+
+# gRPC
+tonic = "0.12"
+prost = "0.13"
+prost-types = "0.13"
+
+# WebSocket (fallback transport)
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+futures-util = "0.3"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Error handling
+thiserror = "2.0"
+anyhow = "1.0"
+
+# Utilities
+uuid = { version = "1.11", features = ["v4", "serde"] }
+tracing = "0.1"
+async-trait = "0.1"
+
+# Authentication
+jsonwebtoken = "9.3"
+base64 = "0.22"
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tokio-test = "0.4"
+
+[build-dependencies]
+tonic-build = { version = "0.12", default-features = false, features = ["prost"] }
+
+[lib]
+name = "utcp_ephemeral_sdk"
+path = "src/lib.rs"
+
+[[example]]
+name = "file_search"
+path = "examples/file_search.rs"
+
+[[example]]
+name = "contacts_search"
+path = "examples/contacts_search.rs"
+
+[[example]]
+name = "streaming_tool"
+path = "examples/streaming_tool.rs"

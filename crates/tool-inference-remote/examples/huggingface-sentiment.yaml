@@ -1,0 +1,59 @@
+# Hugging Face - Sentiment Analysis (Remote)
+# Tool: hf.sentiment.distilbert.v1
+# Purpose: Cloud-based sentiment analysis for high-throughput scenarios
+
+tool_name: "hf.sentiment.distilbert.v1"
+description: "DistilBERT sentiment analysis via Hugging Face Inference API. Use this when local inference is not available."
+
+provider: "huggingface"
+model: "distilbert-base-uncased-finetuned-sst-2-english"
+
+auth:
+  type: "api_key"
+  key: "${HF_API_KEY}"
+
+task_type: "text-classification"
+timeout_ms: 5000  # Sentiment is fast
+max_retries: 3
+
+circuit_breaker:
+  failure_threshold: 10
+  success_threshold: 3
+  timeout_secs: 30
+
+utcp:
+  tags:
+    - "sentiment"
+    - "classification"
+    - "remote"
+    - "huggingface"
+    - "auxiliary"
+    - "nlp"
+
+  categories:
+    - "inference.remote.classification"
+    - "nlp.sentiment"
+
+  use_cases:
+    - "Analyze sentiment when tool-inference-local is not available"
+    - "High-throughput sentiment analysis with cloud scale"
+    - "Backup for local sentiment models"
+
+  avg_latency_ms: 150  # Cloud latency
+  cost_per_call: 0.00001
+  queue_capacity: 500
+  max_concurrency: 50
+
+default_params: {}
+
+# Usage:
+# ENDPOINT_CONFIG=examples/huggingface-sentiment.yaml \
+# HF_API_KEY=hf_xxxxx \
+# cargo run -p tool-inference-remote
+
+# Note: For latency-sensitive applications, prefer tool-inference-local
+# Remote inference adds network overhead (~100-200ms)
+# Use remote when:
+# - Local inference unavailable
+# - Need to scale beyond local capacity
+# - Want managed infrastructure

@@ -1,0 +1,99 @@
+# Z.ai (Zhipu AI) Models Configuration
+#
+# Environment variables:
+# - ZHIPU_API_KEY: Global API key (can be overridden per-tenant or per-invocation)
+# - ZAI_CONFIG_PATH: Path to this configuration file (default: config/zai_models.yaml)
+#
+# API Documentation: https://docs.z.ai
+# API Endpoint: https://api.z.ai/api/paas/v4/
+
+# Global API key (optional, can be set via ZHIPU_API_KEY environment variable)
+api_key: null
+
+# Tool definitions
+# Each tool represents a specific Z.ai model
+tools:
+  glm-4.6:
+    enabled: true
+    model: "glm-4.6"
+    alias: "glm-4.6"
+    description: "Z.ai GLM-4.6 - Advanced agentic, reasoning, and coding model with 200K context window"
+    tags:
+      - "llm"
+      - "chat"
+      - "zai"
+      - "glm"
+      - "reasoning"
+      - "coding"
+      - "agent"
+    default_params:
+      temperature: 0.7
+      max_tokens: 4096
+      top_p: 0.95
+
+  glm-4.5:
+    enabled: true
+    model: "glm-4.5"
+    alias: "glm-4.5"
+    description: "Z.ai GLM-4.5 - Flagship model with 355B parameters (32B active) for complex reasoning"
+    tags:
+      - "llm"
+      - "chat"
+      - "zai"
+      - "glm"
+      - "reasoning"
+    default_params:
+      temperature: 0.7
+      max_tokens: 4096
+      top_p: 0.95
+
+  glm-4.5-air:
+    enabled: true
+    model: "glm-4.5-air"
+    alias: "glm-4.5-air"
+    description: "Z.ai GLM-4.5-Air - Compact model with 106B parameters (12B active) for faster responses"
+    tags:
+      - "llm"
+      - "chat"
+      - "zai"
+      - "glm"
+      - "fast"
+    default_params:
+      temperature: 0.7
+      max_tokens: 4096
+      top_p: 0.95
+
+  glm-4.5-thinking:
+    enabled: false
+    model: "glm-4.5-thinking"
+    alias: "glm-4.5-thinking"
+    description: "Z.ai GLM-4.5 with Thinking Mode - Enhanced reasoning with explicit thinking process"
+    tags:
+      - "llm"
+      - "chat"
+      - "zai"
+      - "glm"
+      - "reasoning"
+      - "thinking"
+    default_params:
+      temperature: 0.7
+      max_tokens: 8192
+      top_p: 0.95
+
+  glm-4.5-air-thinking:
+    enabled: false
+    model: "glm-4.5-air-thinking"
+    alias: "glm-4.5-air-thinking"
+    description: "Z.ai GLM-4.5-Air with Thinking Mode - Fast reasoning with explicit thinking process"
+    tags:
+      - "llm"
+      - "chat"
+      - "zai"
+      - "glm"
+      - "reasoning"
+      - "thinking"
+      - "fast"
+    default_params:
+      temperature: 0.7
+      max_tokens: 8192
+      top_p: 0.95

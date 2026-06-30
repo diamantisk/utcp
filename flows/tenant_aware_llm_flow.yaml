@@ -1,0 +1,74 @@
+flow:
+  name: tenant_aware_llm.v1
+  description: "Flow that uses tenant-specific LLM instances"
+  version: "1.0.0"
+  tags:
+    - multi-tenant
+    - llm
+    - configurable
+
+  inputs:
+    - name: prompt
+      type: string
+      required: true
+      description: "User prompt to send to LLM"
+
+  outputs:
+    - name: response
+      type: string
+    - name: llm_used
+      type: string
+    - name: tenant
+      type: string
+
+  script: |
+    let prompt = context.inputs.prompt;
+
+    // Get the LLM tool name (automatically resolved based on tenant/scope)
+    let llm_tool = context.get_llm();
+
+    // Get current scope/tenant
+    let tenant = context.get_scope();
+
+    context.log_info("Using LLM: " + llm_tool + " for tenant: " + tenant);
+
+    // Invoke the LLM tool
+    let utcp = context.utcp();
+    let llm_invocation = utcp.invoke(llm_tool, #{
+      messages: [
+        #{role: "user", content: prompt}
+      ],
+      stream: false,
+      options: #{temperature: 0.7}
+    });
+
+    let llm_output = llm_invocation.await_output();
+    context.log_info("LLM raw output: " + llm_output.to_string());
+
+    context.emit_partial(#{
+      stage: "completed",
+      llm: llm_tool
+    });
+
+    context.log_info("LLM response complete");
+
+    #{
+      response: llm_output,
+      llm_used: llm_tool,
+      tenant: tenant
+    }
+
+  config:
+    timeout_seconds: 120
+
+    # Default LLM for all tenants (using locally available model)
+    default_llm: "ollama.chat.llama3.2-1b.v1"
+
+    # Tenant-specific LLM overrides (all map to default for now)
+    tenant_llms:
+      customer_a: "ollama.chat.llama3.2-1b.v1"
+      customer_b: "ollama.chat.llama3.2-1b.v1"
+      premium_tenant: "ollama.chat.llama3.2-1b.v1"
+
+    # Fallback if primary fails
+    fallback_llm: "ollama.chat.llama3.2-1b.v1"

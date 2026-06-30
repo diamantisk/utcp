@@ -1,0 +1,62 @@
+# Hugging Face Inference Endpoints - Llama 3 8B
+# Tool: hf.chat.llama3-8b.v1
+# Purpose: Fast open-source LLM for chat and text generation
+
+tool_name: "hf.chat.llama3-8b.v1"
+description: "Llama 3 8B chat model via Hugging Face Inference Endpoints. Fast, cost-effective open-source LLM."
+
+provider: "huggingface"
+model: "meta-llama/Meta-Llama-3-8B-Instruct"
+
+# Optional: Use a dedicated inference endpoint (faster, guaranteed capacity)
+# endpoint_url: "https://YOUR-ENDPOINT.endpoints.huggingface.cloud"
+
+auth:
+  type: "api_key"
+  key: "${HF_API_KEY}"  # Set HF_API_KEY environment variable
+
+task_type: "text-generation"
+timeout_ms: 30000
+max_retries: 3
+
+circuit_breaker:
+  failure_threshold: 5
+  success_threshold: 2
+  timeout_secs: 60
+
+utcp:
+  tags:
+    - "llm"
+    - "chat"
+    - "remote"
+    - "huggingface"
+    - "open-source"
+    - "llama"
+
+  categories:
+    - "inference.remote.text"
+    - "llm.chat"
+    - "llm.open_source"
+
+  use_cases:
+    - "Fast conversational AI responses"
+    - "Cost-effective text generation"
+    - "General-purpose Q&A"
+    - "Code generation and explanation"
+
+  avg_latency_ms: 800
+  cost_per_call: 0.0001  # Approximate, varies by endpoint type
+  queue_capacity: 200
+  max_concurrency: 10
+
+default_params:
+  max_new_tokens: 512
+  temperature: 0.7
+  top_p: 0.9
+  do_sample: true
+  stream: false
+
+# Usage:
+# ENDPOINT_CONFIG=examples/huggingface-llama3-8b.yaml \
+# HF_API_KEY=hf_xxxxx \
+# cargo run -p tool-inference-remote

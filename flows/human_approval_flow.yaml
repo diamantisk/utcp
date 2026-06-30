@@ -1,0 +1,239 @@
+flow:
+  name: human_approval.v1
+  description: |
+    Human-in-the-loop approval workflow with Slack webhook integration.
+
+    Process:
+    1. User submits expense report
+    2. Flow validates and prepares for approval
+    3. Flow suspends and sends Slack message with Approve/Reject buttons
+    4. Manager clicks button → webhook calls ResumeFlow
+    5. Flow resumes, processes decision, stores result
+
+    Webhook format:
+    POST /api/resume/{resume_token}
+    {
+      "approved": true,
+      "approver": "alice@company.com",
+      "timestamp": "2024-01-15T10:30:00Z"
+    }
+  version: "1.0.0"
+  tags:
+    - human-in-loop
+    - approval
+    - webhook
+    - slack
+
+  inputs:
+    - name: employee_email
+      type: string
+      required: true
+      description: "Employee submitting expense"
+
+    - name: expense_amount
+      type: number
+      required: true
+      description: "Expense amount in USD"
+
+    - name: expense_description
+      type: string
+      required: true
+      description: "What was purchased"
+
+    - name: manager_email
+      type: string
+      required: true
+      description: "Manager to approve"
+
+    - name: slack_webhook_url
+      type: string
+      required: false
+      description: "Slack webhook URL for notifications"
+
+  outputs:
+    - name: status
+      type: string
+      description: "approved, rejected, or pending"
+    - name: approved_by
+      type: string
+      description: "Manager who approved/rejected"
+    - name: processing_time_seconds
+      type: number
+      description: "Time from submission to decision"
+
+  script: |
+    // ===== HUMAN APPROVAL WORKFLOW =====
+
+    let start_time = timestamp();
+    let utcp = context.utcp();
+
+    context.log_info("=== Human Approval Flow Started ===");
+    context.log_info(`Employee: ${context.inputs.employee_email}`);
+    context.log_info(`Amount: $${context.inputs.expense_amount}`);
+    context.log_info(`Description: ${context.inputs.expense_description}`);
+
+    // ===== PHASE 1: VALIDATE EXPENSE =====
+    if (context.inputs.expense_amount <= 0) {
+        context.log_error("Invalid expense amount");
+        return #{
+            status: "rejected",
+            approved_by: "system",
+            reason: "Invalid amount",
+            processing_time_seconds: 0
+        };
+    }
+
+    // Auto-approve small expenses (< $100)
+    if (context.inputs.expense_amount < 100) {
+        context.log_info("Auto-approved (amount < $100)");
+        return #{
+            status: "approved",
+            approved_by: "system_auto",
+            reason: "Auto-approved small expense",
+            processing_time_seconds: (timestamp() - start_time)
+        };
+    }
+
+    // ===== PHASE 2: CHECK IF RESUMED =====
+    if (context.is_resumed()) {
+        context.log_info("✅ Flow resumed from approval decision");
+
+        let resume_data = context.get_resume_data();
+        let approved = resume_data.get("approved", false);
+        let approver = resume_data.get("approver", "unknown");
+        let approval_timestamp = resume_data.get("timestamp", "");
+
+        let processing_time = timestamp() - start_time;
+
+        context.log_info(`Decision: ${if approved { "APPROVED" } else { "REJECTED" }}`);
+        context.log_info(`By: ${approver}`);
+        context.log_info(`At: ${approval_timestamp}`);
+
+        // Send confirmation notification (optional)
+        let slack_webhook = context.inputs.get("slack_webhook_url", "");
+        if (slack_webhook != "") {
+            context.log_info("Sending confirmation to Slack...");
+
+            let status_text = if approved { "✅ Approved" } else { "❌ Rejected" };
+            let message = `Expense ${status_text}\n` +
+                          `Employee: ${context.inputs.employee_email}\n` +
+                          `Amount: $${context.inputs.expense_amount}\n` +
+                          `Approved by: ${approver}`;
+
+            try {
+                // Use webhook_processor tool to send Slack notification
+                utcp.invoke("webhook_processor.v1", #{
+                    action: "send",
+                    url: slack_webhook,
+                    payload: #{
+                        text: message
+                    }
+                }).await_output();
+
+                context.log_info("Confirmation sent to Slack");
+            } catch (err) {
+                context.log_warn(`Failed to send Slack notification: ${err}`);
+            }
+        }
+
+        return #{
+            status: if approved { "approved" } else { "rejected" },
+            approved_by: approver,
+            approval_timestamp: approval_timestamp,
+            processing_time_seconds: processing_time,
+            expense: #{
+                employee: context.inputs.employee_email,
+                amount: context.inputs.expense_amount,
+                description: context.inputs.expense_description
+            }
+        };
+
+    } else {
+        // ===== PHASE 3: SUSPEND FOR APPROVAL =====
+        context.log_info("💤 Suspending for manager approval...");
+
+        // Generate correlation ID for webhook routing
+        let correlation_id = `expense_${context.session_id}`;
+
+        // Prepare suspension context
+        let suspend_context = #{
+            employee_email: context.inputs.employee_email,
+            expense_amount: context.inputs.expense_amount,
+            expense_description: context.inputs.expense_description,
+            manager_email: context.inputs.manager_email,
+            submitted_at: start_time,
+            correlation_id: correlation_id
+        };
+
+        // Suspend flow (24 hour TTL)
+        let token = context.suspend_for_webhook(
+            correlation_id,
+            suspend_context,
+            86400  // 24 hours
+        );
+
+        context.log_info(`Flow suspended with token: ${token}`);
+
+        // Send Slack notification with approval buttons
+        let slack_webhook = context.inputs.get("slack_webhook_url", "");
+        if (slack_webhook != "") {
+            context.log_info("Sending approval request to Slack...");
+
+            // Construct webhook resume URL (replace with your actual endpoint)
+            let resume_url = `http://localhost:8081/api/resume/${token}`;
+
+            let message = #{
+                text: `🔔 New Expense Approval Request`,
+                blocks: [
+                    #{
+                        type: "section",
+                        text: #{
+                            type: "mrkdwn",
+                            text: `*Expense Approval Request*\n` +
+                                  `Employee: ${context.inputs.employee_email}\n` +
+                                  `Amount: $${context.inputs.expense_amount}\n` +
+                                  `Description: ${context.inputs.expense_description}`
+                        }
+                    },
+                    #{
+                        type: "actions",
+                        elements: [
+                            #{
+                                type: "button",
+                                text: #{type: "plain_text", text: "✅ Approve"},
+                                style: "primary",
+                                url: `${resume_url}?approved=true&approver=${context.inputs.manager_email}`
+                            },
+                            #{
+                                type: "button",
+                                text: #{type: "plain_text", text: "❌ Reject"},
+                                style: "danger",
+                                url: `${resume_url}?approved=false&approver=${context.inputs.manager_email}`
+                            }
+                        ]
+                    }
+                ]
+            };
+
+            try {
+                utcp.invoke("webhook_processor.v1", #{
+                    action: "send",
+                    url: slack_webhook,
+                    payload: message
+                }).await_output();
+
+                context.log_info("Approval request sent to Slack");
+            } catch (err) {
+                context.log_error(`Failed to send Slack request: ${err}`);
+            }
+        }
+
+        return #{
+            status: "pending",
+            resume_token: token,
+            correlation_id: correlation_id,
+            manager_email: context.inputs.manager_email,
+            instructions: `Manager should receive Slack notification. Resume URL: POST ${resume_url}`,
+            expires_in_hours: 24
+        };
+    }

@@ -1,0 +1,64 @@
+# Replicate - Llama 3 70B
+# Tool: replicate.chat.llama3-70b.v1
+# Purpose: High-quality LLM inference via Replicate's managed infrastructure
+
+tool_name: "replicate.chat.llama3-70b.v1"
+description: "Llama 3 70B chat model via Replicate. High-quality responses with pay-per-second pricing."
+
+provider: "replicate"
+model: "meta/meta-llama-3-70b-instruct"  # Format: owner/model-name
+
+auth:
+  type: "api_key"
+  key: "${REPLICATE_API_TOKEN}"  # Set REPLICATE_API_TOKEN environment variable
+
+task_type: "text-generation"
+timeout_ms: 60000  # Replicate can be slower (cold starts)
+max_retries: 2
+
+circuit_breaker:
+  failure_threshold: 3
+  success_threshold: 2
+  timeout_secs: 90
+
+utcp:
+  tags:
+    - "llm"
+    - "chat"
+    - "remote"
+    - "replicate"
+    - "open-source"
+    - "llama"
+    - "high-quality"
+
+  categories:
+    - "inference.remote.text"
+    - "llm.chat"
+    - "llm.open_source"
+
+  use_cases:
+    - "High-quality conversational AI"
+    - "Complex reasoning and analysis"
+    - "Long-form content generation"
+    - "Advanced code generation"
+
+  avg_latency_ms: 2000  # Can vary with cold starts
+  cost_per_call: 0.002  # ~$0.65 per million tokens
+  queue_capacity: 50
+  max_concurrency: 3
+
+default_params:
+  max_new_tokens: 1024
+  temperature: 0.7
+  top_p: 0.9
+  top_k: 50
+  stream: false
+
+# Usage:
+# ENDPOINT_CONFIG=examples/replicate-llama3-70b.yaml \
+# REPLICATE_API_TOKEN=r8_xxxxx \
+# cargo run -p tool-inference-remote
+
+# Note: Replicate uses create-prediction-then-poll pattern
+# First request creates prediction, then polls until complete
+# Streaming is supported via SSE (Server-Sent Events)

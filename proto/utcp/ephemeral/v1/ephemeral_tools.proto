@@ -1,0 +1,234 @@
+syntax = "proto3";
+
+package utcp.ephemeral.v1;
+
+import "utcp/v1/utcp.proto";
+
+// EphemeralToolsV1 service allows external clients to register virtual tools
+// that run on client-side (mobile, desktop, browser) and provide access to
+// local resources (files, apps, browser context, etc.)
+service EphemeralToolsV1 {
+  // Bidirectional stream for client-server communication
+  // Client registers tools and sends invocation responses
+  // Server sends invocation requests and cancellations
+  rpc Connect(stream EphemeralClientMessage) returns (stream EphemeralServerMessage);
+}
+
+// Messages sent from client to server
+message EphemeralClientMessage {
+  oneof message {
+    ClientHello hello = 1;
+    ToolRegistration register_tool = 2;
+    ToolUnregistration unregister_tool = 3;
+    InvocationResponse response = 4;
+    Heartbeat heartbeat = 5;
+  }
+}
+
+// Messages sent from server to client
+message EphemeralServerMessage {
+  oneof message {
+    ServerWelcome welcome = 1;
+    InvocationRequest request = 2;
+    CancellationRequest cancel = 3;
+    ServerError error = 4;
+  }
+}
+
+// Client hello with authentication and scope
+message ClientHello {
+  // Optional session ID for session-scoped tools
+  string session_id = 1;
+
+  // Optional tenant ID for tenant-scoped tools
+  string tenant_id = 2;
+
+  // Authentication token (JWT or API key)
+  string auth_token = 3;
+
+  // Client metadata (app name, version, platform)
+  map<string, string> metadata = 4;
+
+  // Protocol version
+  string protocol_version = 5;
+}
+
+// Server welcome response
+message ServerWelcome {
+  // Assigned client ID
+  string client_id = 1;
+
+  // Server protocol version
+  string protocol_version = 2;
+
+  // Heartbeat interval in seconds
+  uint32 heartbeat_interval_secs = 3;
+
+  // Server time (for clock sync)
+  int64 server_time_unix_ms = 4;
+
+  // Configuration limits
+  ClientLimits limits = 5;
+}
+
+// Client resource limits
+message ClientLimits {
+  // Maximum tools per client
+  uint32 max_tools = 1;
+
+  // Rate limit (requests per minute)
+  uint32 rate_limit_per_min = 2;
+
+  // Max invocation timeout (seconds)
+  uint32 max_invocation_timeout_secs = 3;
+}
+
+// Register a tool
+message ToolRegistration {
+  // Tool name (will be prefixed with "ephemeral.")
+  // Example: "local.file_search.v1" → "ephemeral.local.file_search.v1"
+  string tool_name = 1;
+
+  // Tool interface (parameters, examples, etc.)
+  utcp.v1.ToolInterface interface = 2;
+
+  // Tool capabilities (concurrency, timeouts, priorities)
+  utcp.v1.ToolCapabilities capabilities = 3;
+
+  // Additional tags (will include scope tags automatically)
+  repeated string tags = 4;
+
+  // Tool metadata (categories, keywords, use_cases)
+  utcp.v1.ToolMetadataV2 metadata_v2 = 5;
+}
+
+// Unregister a tool
+message ToolUnregistration {
+  // Tool name (without "ephemeral." prefix)
+  string tool_name = 1;
+}
+
+// Server requests client to execute a tool
+message InvocationRequest {
+  // Unique invocation ID
+  string invocation_id = 1;
+
+  // Tool name (without "ephemeral." prefix)
+  string tool_name = 2;
+
+  // Input parameters (JSON)
+  string parameters = 3;
+
+  // Invocation priority
+  uint32 priority = 4;
+
+  // Invocation timeout (milliseconds)
+  uint64 timeout_ms = 5;
+
+  // Context for the invocation
+  map<string, string> context = 6;
+}
+
+// Client responds with invocation results
+message InvocationResponse {
+  // Invocation ID from request
+  string invocation_id = 1;
+
+  // Response payload
+  oneof payload {
+    ResponseStarted started = 2;
+    ResponsePartial partial = 3;
+    ResponseOutput output = 4;
+    ResponseFailure failure = 5;
+    ResponseLog log = 6;
+  }
+}
+
+// Tool execution started
+message ResponseStarted {
+  // Estimated completion time (milliseconds)
+  uint64 estimated_duration_ms = 1;
+
+  // Optional status message
+  string message = 2;
+}
+
+// Partial result (streaming)
+message ResponsePartial {
+  // Partial data (JSON)
+  string data = 1;
+
+  // Progress percentage (0-100)
+  uint32 progress = 2;
+}
+
+// Final output
+message ResponseOutput {
+  // Output data (JSON)
+  string data = 1;
+
+  // Output metadata
+  map<string, string> metadata = 2;
+}
+
+// Execution failure
+message ResponseFailure {
+  // Error code
+  string error_code = 1;
+
+  // Error message
+  string error_message = 2;
+
+  // Error details (JSON)
+  string details = 3;
+}
+
+// Log message during execution
+message ResponseLog {
+  // Log level (DEBUG, INFO, WARN, ERROR)
+  string level = 1;
+
+  // Log message
+  string message = 2;
+
+  // Timestamp
+  int64 timestamp_ms = 3;
+}
+
+// Server requests cancellation of invocation
+message CancellationRequest {
+  // Invocation ID to cancel
+  string invocation_id = 1;
+
+  // Cancellation reason
+  string reason = 2;
+}
+
+// Heartbeat from client
+message Heartbeat {
+  // Client timestamp
+  int64 client_time_unix_ms = 1;
+
+  // Number of active invocations
+  uint32 active_invocations = 2;
+}
+
+// Server error
+message ServerError {
+  // Error code
+  string error_code = 1;
+
+  // Error message
+  string error_message = 2;
+
+  // Whether this is a fatal error (disconnect)
+  bool fatal = 3;
+}
+
+// WebSocket protocol (JSON)
+// The WebSocket bridge translates between JSON and the above protobuf messages
+// Message format:
+// {
+//   "type": "hello" | "register_tool" | "unregister_tool" | "response" | "heartbeat",
+//   ...fields from corresponding protobuf message
+// }

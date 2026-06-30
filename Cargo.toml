@@ -1,0 +1,105 @@
+[workspace]
+members = [
+    "crates/utcp-core",
+    "crates/utcp-gateway",
+    "crates/ephemeral-gateway",
+    "crates/flow-orchestrator",
+    # "crates/auth-server",  # TODO: Upgrade to sqlx 0.8 to resolve version conflict
+    "crates/storage-metadata-service",
+    "crates/storage-metadata-worker",
+    "crates/upload-proxy-service",
+    "crates/chat-websocket-server",
+    "crates/mcp-wrapper",
+    "crates/tool-anthropic",
+    "crates/tool-brave-search",
+    "crates/tool-context-parking",
+    "crates/tool-deepseek",
+    "crates/tool-echo",
+    "crates/tool-embedding",
+    "crates/tool-google-gemini",
+    "crates/tool-inference-local",
+    "crates/tool-inference-remote",
+    "crates/tool-google-search",
+    "crates/tool-inspector",
+    "crates/tool-knowledge",
+    "crates/tool-memory",
+    "crates/tool-ollama",
+    "crates/tool-openai",
+    "crates/tool-prompt-manager",
+    "crates/tool-script-runner",
+    "crates/tool-storage",
+    "crates/tool-webhook-ingress",
+    "crates/tool-webhook-processor",
+    "crates/tool-zai",
+    "sdks/rust/ephemeral-sdk",
+    "sdks/rust/orchestrator-sdk",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+# Core UTCP library
+utcp-core = { path = "crates/utcp-core" }
+
+# gRPC/protobuf
+prost = "0.13"
+prost-types = "0.13"
+tonic = { version = "0.12.3", features = ["tls"] }
+tonic-reflection = "0.12"
+tonic-build = "0.12"
+prost-build = "0.13"
+
+# Async runtime
+tokio = { version = "1.39", features = ["macros", "rt-multi-thread", "signal", "sync", "fs", "process"] }
+tokio-stream = "0.1.17"
+async-stream = "0.3"
+async-trait = "0.1"
+futures = "0.3"
+
+# Concurrency
+dashmap = "6"
+parking_lot = "0.12"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bytes = "1"
+
+# Utilities
+uuid = { version = "1.17.0", features = ["v7", "serde"] }
+regex = "1.10"
+lazy_static = "1.4"
+jsonwebtoken = "9"
+anyhow = "1.0"
+
+# HTTP/web
+hyper = { version = "1.6", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+tower-http = "0.6.6"
+
+# Logging/observability
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+prometheus = "0.13"
+thiserror = "1.0"
+fxhash = "0.2"
+chrono = { version = "0.4", features = ["clock"] }
+
+# MCP SDK (for mcp-wrapper only)
+rmcp = { version = "0.5.0", features = ["server"] }
+
+# Redis (for resumable backend)
+redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
+deadpool-redis = { version = "0.18" }
+
+# Database & vector storage
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json"] }
+pgvector = { version = "0.4", features = ["sqlx"] }
+
+# Embedding & caching
+fastembed = "4"
+moka = "0.12"

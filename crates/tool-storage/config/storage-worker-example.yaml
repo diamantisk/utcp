@@ -1,0 +1,94 @@
+# Storage Worker Configuration - Multi-Backend Example
+# This file demonstrates all supported storage backends
+
+backends:
+  # AWS S3 / S3-Compatible Backend (MinIO, Hetzner, Cloudflare R2, Wasabi, etc.)
+  - id: "aws-prod"
+    type: "s3"
+    endpoint: null  # Use default AWS endpoint, or set custom for S3-compatible services
+    region: "us-east-1"
+    bucket: "podcasts-prod"
+    credentials:
+      access_key_id: "${AWS_ACCESS_KEY_ID}"
+      secret_access_key: "${AWS_SECRET_ACCESS_KEY}"
+    max_file_size_bytes: 10737418240  # 10GB
+    allowed_content_types:
+      - "audio/*"
+      - "video/*"
+      - "application/pdf"
+    presigned_url_expiry_seconds: 900  # 15 minutes
+    cost_per_gb: 0.023  # AWS S3 Standard pricing (approximate)
+    performance_tier: "standard"
+
+  # MinIO Backend (S3-compatible)
+  - id: "minio-dev"
+    type: "s3"
+    endpoint: "http://localhost:9000"  # Custom endpoint for MinIO
+    region: "us-east-1"
+    bucket: "dev-uploads"
+    credentials:
+      access_key_id: "${MINIO_ACCESS_KEY}"
+      secret_access_key: "${MINIO_SECRET_KEY}"
+    max_file_size_bytes: 5368709120  # 5GB
+    allowed_content_types:
+      - "*/*"  # Allow all content types in dev
+    presigned_url_expiry_seconds: 900
+    cost_per_gb: 0.0  # Self-hosted, no cost
+    performance_tier: "fast"
+
+  # Azure Blob Storage Backend
+  - id: "azure-prod"
+    type: "azure_blob"
+    endpoint: null  # Not used for Azure
+    region: "eastus"  # Azure region
+    bucket: "podcasts-container"  # Container name
+    credentials:
+      access_key_id: "${AZURE_STORAGE_ACCOUNT}"  # Storage account name
+      secret_access_key: "${AZURE_STORAGE_KEY}"  # Storage account key
+    max_file_size_bytes: 10737418240  # 10GB
+    allowed_content_types:
+      - "audio/*"
+      - "video/*"
+    presigned_url_expiry_seconds: 900
+    cost_per_gb: 0.018  # Azure Blob Hot tier pricing (approximate)
+    performance_tier: "standard"
+
+  # Google Cloud Storage Backend
+  - id: "gcs-prod"
+    type: "gcs"
+    endpoint: null  # Not used for GCS
+    region: "my-gcp-project"  # GCP project ID (stored in region field)
+    bucket: "podcasts-gcs"
+    credentials:
+      access_key_id: ""  # Not used for GCS (uses service account)
+      secret_access_key: "${GCS_SERVICE_ACCOUNT_JSON}"  # Service account JSON
+    max_file_size_bytes: 10737418240  # 10GB
+    allowed_content_types:
+      - "audio/*"
+      - "video/*"
+    presigned_url_expiry_seconds: 900
+    cost_per_gb: 0.020  # GCS Standard pricing (approximate)
+    performance_tier: "standard"
+
+  # Local Filesystem Backend (for development/testing)
+  - id: "local-dev"
+    type: "local_filesystem"
+    endpoint: "/var/uploads"  # Base path for local storage
+    region: "local"
+    bucket: "dev-bucket"  # Logical bucket name (subfolder)
+    credentials:
+      access_key_id: ""  # Not used for local
+      secret_access_key: ""
+    max_file_size_bytes: 1073741824  # 1GB
+    allowed_content_types:
+      - "*/*"
+    presigned_url_expiry_seconds: 900
+    cost_per_gb: 0.0  # Local storage, no cost
+    performance_tier: "local"
+
+# Routing Configuration
+routing:
+  default_backend: "aws-prod"
+  script_path: "scripts/backend_selector.rhai"
+  enable_hot_reload: true
+  hot_reload_interval_seconds: 60

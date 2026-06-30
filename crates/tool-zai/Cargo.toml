@@ -1,0 +1,34 @@
+[package]
+name = "tool-zai"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "tool_zai"
+path = "src/main.rs"
+
+[dependencies]
+utcp-core = { path = "../utcp-core" }
+
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tonic = { workspace = true }
+
+serde = { workspace = true }
+serde_yaml = "0.9"
+serde_json = { workspace = true }
+prost-types = { workspace = true }
+
+anyhow = "1.0"
+async-trait = { workspace = true }
+bytes = { workspace = true }
+futures-util = "0.3"
+hyper = { workspace = true }
+hyper-util = { version = "0.1", features = ["client", "client-legacy", "http1", "http2", "tokio"] }
+http-body-util = { workspace = true }
+reqwest = "0.12"
+
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+uuid = { workspace = true }

@@ -1,0 +1,300 @@
+# OpenAI Models Configuration - Extended Example
+#
+# This configuration demonstrates the full OpenAI Gateway with multi-API support
+#
+# KEY RESOLUTION HIERARCHY (highest to lowest priority):
+# 1. Per-invocation 'api_key' parameter (BYOAPI)
+# 2. Tenant-specific key from 'tenant_api_key' parameter
+# 3. Global API key from OPENAI_API_KEY env var
+#
+# Multi-Tenancy:
+# - Add 'scope: tenant_id' to make tools private to specific tenants
+# - Gateway enforces isolation at discovery + invocation levels
+# - Use x-utcp-scope header or tenant field in StartInvocation
+
+api_key: null  # Optional: Set global API key or use OPENAI_API_KEY env var
+api_base: "https://api.openai.com/v1"  # Override for Azure OpenAI or custom endpoints
+
+tools:
+  # ===== CHAT MODELS (existing pattern) =====
+
+  gpt-4o:
+    enabled: true
+    type: chat  # Explicit type for future extension
+    model: "gpt-4o"
+    alias: "gpt4o"
+    description: "OpenAI GPT-4o - Latest and most capable model"
+    tags:
+      - llm
+      - openai
+      - chat
+      - gpt4o
+      - function-calling
+    default_params:
+      temperature: 0.7
+      max_tokens: 4096
+
+  gpt-4-turbo:
+    enabled: true
+    type: chat
+    model: "gpt-4-turbo"
+    alias: "gpt4-turbo"
+    description: "OpenAI GPT-4 Turbo - Fast and capable"
+    tags:
+      - llm
+      - openai
+      - chat
+      - gpt4
+      - function-calling
+    default_params:
+      temperature: 0.7
+      max_tokens: 4096
+
+  gpt-3.5-turbo:
+    enabled: true
+    type: chat
+    model: "gpt-3.5-turbo"
+    alias: "gpt35-turbo"
+    description: "OpenAI GPT-3.5 Turbo - Fast and cost-effective"
+    tags:
+      - llm
+      - openai
+      - chat
+      - gpt35
+      - function-calling
+    default_params:
+      temperature: 0.7
+      max_tokens: 4096
+
+  # ===== WHISPER (ASR - Speech-to-Text) =====
+
+  whisper-1:
+    enabled: true
+    type: whisper  # NEW: Whisper API type
+    model: "whisper-1"
+    alias: "whisper"
+    description: "OpenAI Whisper - Speech-to-text transcription with timestamps"
+    tags:
+      - asr
+      - transcription
+      - audio
+      - openai
+      - whisper
+      - speech-to-text
+    default_params:
+      response_format: "verbose_json"  # Get segments with timestamps
+      temperature: 0.0  # Deterministic transcription
+    # scope: null  # Public tool (all tenants can see/use)
+
+  # Example: Tenant-specific Whisper tool
+  whisper-customer-abc:
+    enabled: false  # Enable when needed
+    type: whisper
+    model: "whisper-1"
+    alias: "whisper-private"
+    description: "Private Whisper tool for Customer ABC"
+    tags:
+      - asr
+      - transcription
+      - audio
+    default_params:
+      response_format: "verbose_json"
+      language: "en"  # Fixed language for this tenant
+    scope: "customer_abc"  # Only visible to customer_abc
+
+  # ===== DALL-E (Image Generation) =====
+
+  dalle-3:
+    enabled: false  # Enable when ready to use
+    type: dalle
+    model: "dall-e-3"
+    alias: "dalle3"
+    description: "OpenAI DALL-E 3 - High-quality image generation"
+    tags:
+      - image
+      - generation
+      - dalle
+      - openai
+      - visual
+    default_params:
+      size: "1024x1024"
+      quality: "standard"  # or "hd"
+      style: "vivid"       # or "natural"
+
+  dalle-2:
+    enabled: false
+    type: dalle
+    model: "dall-e-2"
+    alias: "dalle2"
+    description: "OpenAI DALL-E 2 - Cost-effective image generation"
+    tags:
+      - image
+      - generation
+      - dalle
+      - openai
+    default_params:
+      size: "1024x1024"
+
+  # ===== TTS (Text-to-Speech) =====
+
+  tts-1:
+    enabled: false
+    type: tts
+    model: "tts-1"
+    alias: "tts"
+    description: "OpenAI TTS - Text-to-speech synthesis"
+    tags:
+      - audio
+      - tts
+      - synthesis
+      - openai
+      - voice
+    default_params:
+      voice: "alloy"  # alloy, echo, fable, onyx, nova, shimmer
+      speed: 1.0
+
+  tts-1-hd:
+    enabled: false
+    type: tts
+    model: "tts-1-hd"
+    alias: "tts-hd"
+    description: "OpenAI TTS HD - High-quality text-to-speech"
+    tags:
+      - audio
+      - tts
+      - synthesis
+      - openai
+      - high-quality
+    default_params:
+      voice: "nova"
+      speed: 1.0
+
+  # ===== EMBEDDINGS (Vector Embeddings) =====
+
+  embeddings-3-small:
+    enabled: false
+    type: embeddings
+    model: "text-embedding-3-small"
+    alias: "embeddings-small"
+    description: "OpenAI Text Embeddings (small, fast) - 1536 dimensions"
+    tags:
+      - embeddings
+      - semantic
+      - rag
+      - openai
+      - search
+    default_params:
+      dimensions: 1536
+
+  embeddings-3-large:
+    enabled: false
+    type: embeddings
+    model: "text-embedding-3-large"
+    alias: "embeddings-large"
+    description: "OpenAI Text Embeddings (large, high-quality) - 3072 dimensions"
+    tags:
+      - embeddings
+      - semantic
+      - rag
+      - openai
+      - search
+    default_params:
+      dimensions: 3072
+
+  embeddings-ada-002:
+    enabled: false
+    type: embeddings
+    model: "text-embedding-ada-002"
+    alias: "embeddings-ada"
+    description: "OpenAI Ada Embeddings (legacy) - 1536 dimensions"
+    tags:
+      - embeddings
+      - semantic
+      - rag
+      - openai
+    default_params:
+      dimensions: 1536
+
+  # ===== MODERATION (Content Safety) =====
+
+  moderation-latest:
+    enabled: false
+    type: moderation
+    model: "text-moderation-latest"
+    alias: "moderation"
+    description: "OpenAI Moderation - Content safety classification"
+    tags:
+      - moderation
+      - safety
+      - content-filter
+      - openai
+
+# ===== USAGE EXAMPLES =====
+
+# Example 1: Podcast Transcription with BYOAPI
+#
+# grpcurl -d '{
+#   "start": {
+#     "tool_name": "openai.whisper.v1",
+#     "parameters": {
+#       "audio_url": "https://s3.../episode42.mp3",
+#       "language": "en",
+#       "response_format": "verbose_json",
+#       "timestamp_granularities": ["word", "segment"],
+#       "api_key": "sk-user-key-here"
+#     }
+#   }
+# }' localhost:50051 utcp.v1.UtcpServiceV1/Invoke
+
+# Example 2: Tenant-Scoped Tool (customer_abc only)
+#
+# grpcurl -H "x-utcp-scope: customer_abc" -d '{
+#   "start": {
+#     "tool_name": "openai.whisper.v1",
+#     "parameters": {
+#       "audio_url": "https://...",
+#       "tenant_api_key": "sk-tenant-key-here"
+#     }
+#   }
+# }' localhost:50051 utcp.v1.UtcpServiceV1/Invoke
+
+# Example 3: Image Generation with DALL-E
+#
+# grpcurl -d '{
+#   "start": {
+#     "tool_name": "openai.dalle.v1",
+#     "parameters": {
+#       "prompt": "A futuristic podcast studio",
+#       "size": "1024x1024",
+#       "quality": "hd",
+#       "api_key": "sk-..."
+#     }
+#   }
+# }' localhost:50051 utcp.v1.UtcpServiceV1/Invoke
+
+# Example 4: TTS Audio Generation
+#
+# grpcurl -d '{
+#   "start": {
+#     "tool_name": "openai.tts.v1",
+#     "parameters": {
+#       "text": "Welcome to our podcast!",
+#       "voice": "nova",
+#       "speed": 1.0,
+#       "api_key": "sk-..."
+#     }
+#   }
+# }' localhost:50051 utcp.v1.UtcpServiceV1/Invoke
+
+# Example 5: Embeddings for Semantic Search
+#
+# grpcurl -d '{
+#   "start": {
+#     "tool_name": "openai.embeddings.v1",
+#     "parameters": {
+#       "input": ["text to embed"],
+#       "model": "text-embedding-3-small",
+#       "api_key": "sk-..."
+#     }
+#   }
+# }' localhost:50051 utcp.v1.UtcpServiceV1/Invoke

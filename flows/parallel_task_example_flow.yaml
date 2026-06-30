@@ -1,0 +1,250 @@
+flow:
+  name: parallel_task_example.v1
+  description: "Example flow demonstrating parallel task execution with dependency resolution, retry logic, and tool validation"
+  version: "1.0.0"
+  tags:
+    - example
+    - parallel
+    - advanced
+    - best-practices
+
+  inputs:
+    - name: data_sources
+      type: array
+      required: true
+      description: "List of data sources to process in parallel"
+
+    - name: analysis_type
+      type: string
+      required: false
+      description: "Type of analysis to perform (sentiment, keyword, summary)"
+
+  outputs:
+    - name: results
+      type: object
+      description: "Aggregated results from all tasks"
+    - name: execution_stats
+      type: object
+      description: "Execution statistics (duration, parallel speedup, etc.)"
+
+  script: |
+    // ===== PARALLEL TASK EXECUTION EXAMPLE =====
+    //
+    // This flow demonstrates:
+    // 1. Parallel task execution with dependency resolution
+    // 2. Robust JSON parsing and error handling
+    // 3. Tool validation before invocation
+    // 4. Retry logic for fault tolerance
+    // 5. Structured result aggregation
+
+    let utcp = context.utcp();
+    let llm_tool = context.get_llm();
+
+    // Extract inputs
+    let data_sources = json_get_array(context.inputs, "data_sources");
+    let analysis_type = json_get(context.inputs, "analysis_type", "sentiment");
+
+    context.log_info(`Processing ${data_sources.len()} data sources in parallel`);
+
+    // ===== PHASE 1: DISCOVER AVAILABLE TOOLS =====
+    context.emit_partial(#{
+      stage: "discovery",
+      message: "Discovering available tools for data processing"
+    });
+
+    let tools_discovery = context.list_tools(#{
+      semantic_query: `data processing ${analysis_type} analysis`,
+      max_results: 10,
+      ranking: 4,  // RELEVANCE_SCORE
+      include_usage_stats: true
+    });
+
+    let available_tools = json_get_array(tools_discovery, "results");
+    context.log_info(`Found ${available_tools.len()} relevant tools`);
+
+    // ===== PHASE 2: TOOL VALIDATION =====
+    // Validate that we have tools with required capabilities
+
+    let validated_tools = [];
+    for tool_result in available_tools {
+      let tool_name = json_get(tool_result, "tool.name", "");
+      let relevance = json_get(tool_result, "relevance_score", 0.0);
+
+      // Check if tool supports streaming (preferred for large datasets)
+      let capabilities = json_get(tool_result, "tool.capabilities", #{});
+      let supports_streaming = json_get(capabilities, "supports_streaming", false);
+
+      if supports_streaming && relevance > 0.5 {
+        validated_tools.push(#{
+          name: tool_name,
+          relevance: relevance,
+          capabilities: capabilities
+        });
+      }
+    }
+
+    if validated_tools.is_empty() {
+      return #{
+        error: "No suitable tools found for data processing",
+        results: #{},
+        execution_stats: #{total_duration_ms: 0}
+      };
+    }
+
+    let primary_tool = validated_tools[0].name;
+    context.log_info(`Selected primary tool: ${primary_tool}`);
+
+    // ===== PHASE 3: BUILD TASK GRAPH =====
+    //
+    // Task structure:
+    //   fetch_data_1 (no deps) ──┐
+    //   fetch_data_2 (no deps) ──┼─→ aggregate_results (depends on all fetches)
+    //   fetch_data_3 (no deps) ──┘
+    //
+    // fetch_data_* tasks run in parallel (Wave 1)
+    // aggregate_results runs after all fetches complete (Wave 2)
+
+    let tasks = [];
+
+    // Create data fetch tasks (will run in parallel)
+    let fetch_task_ids = [];
+    let idx = 0;
+    for source in data_sources {
+      let task_id = `fetch_data_${idx}`;
+      fetch_task_ids.push(task_id);
+
+      tasks.push(#{
+        id: task_id,
+        tool: primary_tool,
+        params: #{
+          source: source,
+          analysis_type: analysis_type,
+          stream: true
+        },
+        depends_on: [],  // No dependencies - can run in parallel
+        retry: true,
+        timeout_ms: 30000  // 30 second timeout
+      });
+
+      idx += 1;
+    }
+
+    // Create aggregation task (depends on all fetch tasks)
+    tasks.push(#{
+      id: "aggregate_results",
+      tool: "data.aggregate.v1",  // Hypothetical aggregation tool
+      params: #{
+        operation: "merge",
+        format: "json"
+      },
+      depends_on: fetch_task_ids,  // Waits for all fetch tasks
+      retry: false,
+      timeout_ms: 10000
+    });
+
+    // Create final analysis task (depends on aggregation)
+    tasks.push(#{
+      id: "final_analysis",
+      tool: llm_tool,
+      params: #{
+        messages: [
+          #{
+            role: "system",
+            content: "You are a data analysis expert. Summarize the following aggregated results."
+          },
+          #{
+            role: "user",
+            content: "Analyze and summarize the data"
+          }
+        ],
+        stream: false
+      },
+      depends_on: ["aggregate_results"],
+      retry: false,
+      timeout_ms: 60000
+    });
+
+    context.log_info(`Created task graph with ${tasks.len()} tasks`);
+
+    // ===== PHASE 4: EXECUTE TASK GRAPH =====
+    context.emit_partial(#{
+      stage: "execution",
+      message: `Executing ${tasks.len()} tasks with parallel processing`
+    });
+
+    let execution_start = timestamp();
+
+    // Execute task graph - automatic parallel execution and dependency resolution
+    let task_results = context.execute_task_graph(tasks);
+
+    let execution_end = timestamp();
+    let total_duration = execution_end - execution_start;
+
+    context.log_info(`Task graph execution completed in ${total_duration}ms`);
+
+    // ===== PHASE 5: RESULT AGGREGATION =====
+    let successful_tasks = [];
+    let failed_tasks = [];
+    let task_durations = [];
+
+    for task_id in task_results.keys() {
+      let result = task_results[task_id];
+      let success = json_get(result, "success", false);
+      let duration = json_get(result, "duration_ms", 0);
+
+      task_durations.push(duration);
+
+      if success {
+        successful_tasks.push(task_id);
+      } else {
+        failed_tasks.push(task_id);
+      }
+    }
+
+    // Calculate parallel speedup
+    // Speedup = Sequential Time / Parallel Time
+    let sequential_time = 0;
+    for d in task_durations {
+      sequential_time += d;
+    }
+
+    let speedup = if total_duration > 0 {
+      sequential_time / total_duration
+    } else {
+      1.0
+    };
+
+    context.log_info(`Parallel speedup: ${speedup}x (${sequential_time}ms sequential vs ${total_duration}ms parallel)`);
+
+    // ===== PHASE 6: EXTRACT FINAL RESULTS =====
+    let final_analysis_result = json_get(task_results, "final_analysis", #{});
+    let final_analysis_output = json_get(final_analysis_result, "output", #{});
+    let analysis_text = extract_text(final_analysis_output);
+
+    let aggregation_result = json_get(task_results, "aggregate_results", #{});
+    let aggregation_output = json_get(aggregation_result, "output", #{});
+
+    // ===== RETURN RESULTS =====
+    #{
+      results: #{
+        analysis: analysis_text,
+        aggregated_data: aggregation_output,
+        successful_tasks: successful_tasks.len(),
+        failed_tasks: failed_tasks.len(),
+        task_details: task_results
+      },
+      execution_stats: #{
+        total_duration_ms: total_duration,
+        sequential_duration_ms: sequential_time,
+        parallel_speedup: speedup,
+        tasks_executed: tasks.len(),
+        successful_count: successful_tasks.len(),
+        failed_count: failed_tasks.len(),
+        primary_tool_used: primary_tool,
+        tools_discovered: available_tools.len()
+      }
+    }
+
+  config:
+    timeout_seconds: 180
+    default_llm: "ollama.chat.llama3.2-1b.v1"

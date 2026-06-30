@@ -1,0 +1,112 @@
+# Emotion Detection Model
+# Tool: emotion.detect.v1
+# Purpose: Fine-grained emotion analysis for nuanced conversation understanding
+
+tool_name: "emotion.detect.v1"
+description: "DistilRoBERTa-based emotion detection. Identifies subtle emotional nuances (anxiety, excitement, confusion) for context-aware responses."
+
+model:
+  format: "onnx"
+  path: "./models/emotion-english-distilroberta-base/model.onnx"
+  tokenizer: "./models/emotion-english-distilroberta-base/tokenizer.json"
+
+type: "emotion"
+
+# Fine-grained emotion labels (more nuanced than sentiment)
+labels:
+  - "anger"
+  - "anxiety"
+  - "confusion"
+  - "disappointment"
+  - "excitement"
+  - "fear"
+  - "frustration"
+  - "gratitude"
+  - "joy"
+  - "sadness"
+  - "surprise"
+
+performance:
+  max_tokens: 256
+  max_concurrency: 30
+  gpu: false
+  num_threads: 4
+  batch_size: 1
+
+utcp:
+  tags:
+    - "emotion"
+    - "auxiliary"
+    - "conversation"
+    - "realtime"
+    - "nuanced"
+  categories:
+    - "nlp.emotion"
+    - "conversation.analysis"
+  use_cases:
+    - "Detect subtle emotional nuances in messages"
+    - "Identify anxiety or confusion for clarification"
+    - "Recognize excitement for positive reinforcement"
+    - "Spot frustration early for de-escalation"
+  avg_latency_ms: 6
+  cost_per_call: 0.0
+  queue_capacity: 150
+
+examples:
+  - input:
+      text: "I'm not sure I understand how this works, it's a bit confusing"
+    output:
+      primary_emotion: "confusion"
+      confidence: 0.78
+      all_emotions:
+        confusion: 0.78
+        anxiety: 0.45
+        frustration: 0.2
+        disappointment: 0.15
+        anger: 0.05
+
+  - input:
+      text: "This is amazing! I can't wait to try all the features!"
+    output:
+      primary_emotion: "excitement"
+      confidence: 0.92
+      all_emotions:
+        excitement: 0.92
+        joy: 0.85
+        gratitude: 0.3
+        surprise: 0.25
+
+  - input:
+      text: "I've been trying to fix this for hours and nothing works"
+    output:
+      primary_emotion: "frustration"
+      confidence: 0.88
+      all_emotions:
+        frustration: 0.88
+        disappointment: 0.7
+        anger: 0.4
+        sadness: 0.3
+
+# Model: j-hartmann/emotion-english-distilroberta-base
+# Conversion:
+# python convert_to_onnx.py j-hartmann/emotion-english-distilroberta-base ./models
+
+# Startup:
+# MODEL_CONFIG=examples/emotion-detect.yaml cargo run -p tool-inference-local
+
+# Orchestrator Integration:
+# ```rhai
+# // Parallel execution with sentiment
+# let emotion = invoke_tool("emotion.detect.v1", #{text: user_message});
+# let sentiment = invoke_tool("sentiment.analyze.v1", #{text: user_message});
+#
+# // Inject into LLM system prompt
+# let system_prompt = `You are a helpful assistant. The user is currently feeling ${emotion.primary_emotion} (confidence: ${emotion.confidence}). Adjust your tone accordingly.`;
+#
+# let response = invoke_tool("openai.chat.gpt4.v1", #{
+#     messages: [
+#         #{role: "system", content: system_prompt},
+#         #{role: "user", content: user_message}
+#     ]
+# });
+# ```

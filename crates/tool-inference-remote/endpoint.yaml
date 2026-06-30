@@ -1,0 +1,85 @@
+# Remote Inference Endpoint Configuration Template
+# Copy this file and customize for your specific endpoint
+
+# UTCP tool name (must be unique in your gateway)
+tool_name: "provider.task.model.v1"
+
+# Human-readable description
+description: "Model description and purpose"
+
+# Provider type
+# Options: huggingface, replicate, aws_sagemaker, google_vertex_ai, azure_ml,
+#          nvidia_nim, together_ai, baseten, octo_ai, databricks
+provider: "huggingface"
+
+# Model identifier (provider-specific)
+# - HuggingFace: model ID (e.g., "meta-llama/Llama-2-70b-chat-hf")
+# - Replicate: owner/model (e.g., "meta/llama-2-70b-chat")
+# - AWS SageMaker: endpoint name
+# - etc.
+model: "model/name"
+
+# Optional: Custom endpoint URL (overrides provider default)
+endpoint_url: null
+
+# Authentication configuration
+auth:
+  type: "api_key"  # Options: api_key, bearer, aws_iam, google_service_account, azure_key
+  key: "${API_KEY}"  # Use environment variable reference
+  header_name: null  # Optional: custom header name (default: "Authorization")
+
+# Or for Bearer token:
+# auth:
+#   type: "bearer"
+#   token: "${BEARER_TOKEN}"
+
+# Or for AWS IAM:
+# auth:
+#   type: "aws_iam"
+#   access_key_id: "${AWS_ACCESS_KEY_ID}"
+#   secret_access_key: "${AWS_SECRET_ACCESS_KEY}"
+#   region: "us-east-1"
+
+# Task type (defines input/output schema)
+# Options: text-generation, text-classification, image-classification,
+#          image-to-text, text-to-image, translation, summarization, etc.
+task_type: "text-generation"
+
+# Request timeout in milliseconds
+timeout_ms: 30000
+
+# Max retries on transient failures
+max_retries: 3
+
+# Circuit breaker configuration
+circuit_breaker:
+  failure_threshold: 5      # Consecutive failures before opening circuit
+  success_threshold: 2      # Consecutive successes to close circuit
+  timeout_secs: 60          # Seconds to wait before attempting to close
+
+# UTCP metadata
+utcp:
+  tags:
+    - "llm"
+    - "remote"
+    - "text-generation"
+
+  categories:
+    - "inference.remote.text"
+    - "llm.chat"
+
+  use_cases:
+    - "Generate natural language text from prompts"
+    - "Answer questions conversationally"
+    - "Complete text passages"
+
+  avg_latency_ms: 500      # Expected average latency
+  cost_per_call: 0.001     # Cost per invocation (if tracked)
+  queue_capacity: 100      # Max jobs in queue
+  max_concurrency: 5       # Max concurrent requests
+
+# Optional: Default parameters (merged with request parameters)
+default_params:
+  temperature: 0.7
+  max_new_tokens: 512
+  top_p: 0.9

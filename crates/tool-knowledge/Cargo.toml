@@ -1,0 +1,24 @@
+[package]
+name = "tool-knowledge"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "tool_knowledge"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tonic = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+prost = { workspace = true }
+prost-types = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+utcp-core = { path = "../utcp-core" }

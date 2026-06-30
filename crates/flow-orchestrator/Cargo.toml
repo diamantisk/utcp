@@ -1,0 +1,66 @@
+[package]
+name = "flow-orchestrator"
+version = "0.1.0"
+edition = "2021"
+authors = ["UTCP Contributors"]
+description = "Flow orchestration layer for UTCP with Rhai DSL"
+
+[[bin]]
+name = "flow_orchestrator"
+path = "src/main.rs"
+
+[[bin]]
+name = "orchestrator_tool_worker"
+path = "src/bin/orchestrator_tool_worker.rs"
+
+[dependencies]
+# UTCP integration
+utcp-core = { path = "../utcp-core" }
+
+# gRPC & Protobuf
+tonic = "0.12"
+prost = "0.13"
+prost-types = "0.13"
+
+# Rhai scripting engine
+rhai = { version = "1.19", features = ["sync", "serde", "metadata"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+futures = "0.3"
+async-trait = "0.1"
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Logging & tracing
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Utilities
+uuid = { version = "1.0", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+dashmap = "6.0"
+base64 = "0.22"
+regex = "1.10"
+
+# Storage backends for resumable flows
+redis = { version = "0.24", features = ["tokio-comp", "connection-manager"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
+deadpool-postgres = "0.12"
+
+# HTTP server for health checks
+axum = "0.7"
+
+[build-dependencies]
+tonic-build = "0.12"
+
+[dev-dependencies]
+tempfile = "3.0"

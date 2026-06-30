@@ -1,0 +1,280 @@
+# Question Classification Model
+# Tool: question.classify.v1
+# Purpose: Classify question types for adaptive response styles
+
+tool_name: "question.classify.v1"
+description: "DistilBERT question classifier. Categorizes questions into types (factual, opinion, procedural, troubleshooting, comparison) for LLM response style adaptation."
+
+model:
+  format: "onnx"
+  path: "./models/distilbert-question-classifier/model.onnx"
+  tokenizer: "./models/distilbert-question-classifier/tokenizer.json"
+
+type: "classification"
+
+labels:
+  - "factual"          # What/When/Who/Where questions needing facts
+  - "procedural"       # How-to questions needing step-by-step
+  - "troubleshooting"  # Problem-solving questions
+  - "opinion"          # Subjective questions (which is better?)
+  - "comparison"       # A vs B questions
+  - "definition"       # What is X? questions
+  - "explanation"      # Why/How does X work?
+
+# Response style mapping
+response_styles:
+  factual:
+    format: "concise"
+    tone: "direct"
+    structure: "answer_first"
+    example: "The capital of France is Paris. It has been the capital since 987 AD."
+
+  procedural:
+    format: "step_by_step"
+    tone: "instructional"
+    structure: "numbered_list"
+    example: |
+      To reset your password:
+      1. Click 'Forgot Password'
+      2. Enter your email
+      3. Check your inbox for reset link
+      4. Click link and create new password
+
+  troubleshooting:
+    format: "diagnostic"
+    tone: "supportive"
+    structure: "problem_solution"
+    example: |
+      Let's diagnose this issue:
+      - First, check if X is enabled
+      - If that doesn't work, try Y
+      - Common cause: Z
+
+  opinion:
+    format: "balanced"
+    tone: "conversational"
+    structure: "pros_cons"
+    example: "Both options have merits. Option A is better for X, while Option B excels at Y. It depends on your specific needs."
+
+  comparison:
+    format: "side_by_side"
+    tone: "analytical"
+    structure: "comparison_table"
+    example: |
+      Product A vs Product B:
+      - Price: A is $50, B is $75
+      - Features: A has X, B has X+Y
+      - Best for: A for beginners, B for advanced
+
+  definition:
+    format: "conceptual"
+    tone: "educational"
+    structure: "definition_example"
+    example: "Machine learning is a subset of AI where systems learn from data. For example, email spam filters learn to identify spam by analyzing thousands of emails."
+
+  explanation:
+    format: "detailed"
+    tone: "educational"
+    structure: "explanation_analogy"
+    example: "This works by...[detailed explanation]. Think of it like...[analogy]."
+
+performance:
+  max_tokens: 128  # Questions are usually short
+  max_concurrency: 80
+  gpu: false
+  num_threads: 4
+  batch_size: 1
+
+utcp:
+  tags:
+    - "question"
+    - "classification"
+    - "adaptive"
+    - "auxiliary"
+    - "style"
+  categories:
+    - "nlp.classification"
+    - "conversation.adaptation"
+  use_cases:
+    - "Adapt LLM response style to question type"
+    - "Provide structured answers for procedural questions"
+    - "Give concise facts for factual questions"
+    - "Offer step-by-step guidance for troubleshooting"
+  avg_latency_ms: 4
+  cost_per_call: 0.0
+  queue_capacity: 300
+
+examples:
+  - input:
+      text: "What is the capital of France?"
+    output:
+      question_type: "factual"
+      confidence: 0.96
+      response_style: "concise"
+      suggested_format: "answer_first"
+      latency_ms: 4
+
+  - input:
+      text: "How do I reset my password?"
+    output:
+      question_type: "procedural"
+      confidence: 0.94
+      response_style: "step_by_step"
+      suggested_format: "numbered_list"
+      latency_ms: 4
+
+  - input:
+      text: "My app keeps crashing when I try to upload photos. What should I do?"
+    output:
+      question_type: "troubleshooting"
+      confidence: 0.92
+      response_style: "diagnostic"
+      suggested_format: "problem_solution"
+      latency_ms: 4
+
+  - input:
+      text: "Which is better, iPhone or Android?"
+    output:
+      question_type: "opinion"
+      confidence: 0.89
+      response_style: "balanced"
+      suggested_format: "pros_cons"
+      latency_ms: 4
+
+  - input:
+      text: "What's the difference between REST and GraphQL?"
+    output:
+      question_type: "comparison"
+      confidence: 0.91
+      response_style: "side_by_side"
+      suggested_format: "comparison_table"
+      latency_ms: 4
+
+  - input:
+      text: "What is machine learning?"
+    output:
+      question_type: "definition"
+      confidence: 0.95
+      response_style: "conceptual"
+      suggested_format: "definition_example"
+      latency_ms: 4
+
+  - input:
+      text: "Why do batteries lose capacity over time?"
+    output:
+      question_type: "explanation"
+      confidence: 0.93
+      response_style: "detailed"
+      suggested_format: "explanation_analogy"
+      latency_ms: 4
+
+# Fine-tuning Guide:
+# Train on question-answer datasets:
+#   - SQuAD (factual)
+#   - WikiHow (procedural)
+#   - StackOverflow (troubleshooting)
+#   - Reddit AskX (opinion/comparison)
+#
+# Features:
+#   - Question words (what, how, why, which)
+#   - Sentence structure
+#   - Intent markers (problem, difference, better)
+#   - Question length and complexity
+
+# Startup:
+# MODEL_CONFIG=examples/question-classify.yaml cargo run -p tool-inference-local
+
+# Orchestrator Integration:
+# ```rhai
+# // Classify question and adapt response
+# let question_type = invoke_tool("question.classify.v1", #{text: user_message});
+#
+# // Build adaptive system prompt
+# let system_prompt = match question_type.question_type {
+#     "factual" => `You are a concise assistant. Answer directly and factually.
+#         Start with the answer, then provide brief context if needed.`,
+#
+#     "procedural" => `You are a helpful assistant. Provide step-by-step instructions.
+#         Use numbered lists and be clear and detailed.`,
+#
+#     "troubleshooting" => `You are a supportive assistant. Help diagnose the problem.
+#         Provide systematic troubleshooting steps. Be empathetic and clear.`,
+#
+#     "opinion" => `You are a balanced assistant. Present multiple perspectives.
+#         Acknowledge that it depends on individual needs and preferences.`,
+#
+#     "comparison" => `You are an analytical assistant. Compare options systematically.
+#         Use side-by-side format. Highlight key differences.`,
+#
+#     "definition" => `You are an educational assistant. Define concepts clearly.
+#         Provide examples and analogies for better understanding.`,
+#
+#     "explanation" => `You are a detailed assistant. Explain thoroughly.
+#         Use analogies and examples. Break down complex concepts.`,
+#
+#     _ => `You are a helpful assistant.`
+# };
+#
+# let response = invoke_tool("openai.chat.gpt4.v1", #{
+#     messages: [
+#         #{role: "system", content: system_prompt},
+#         #{role: "user", content: user_message}
+#     ],
+#     temperature: question_type.question_type == "factual" ? 0.3 : 0.7
+# });
+# ```
+
+# Advanced Integration:
+# ```rhai
+# // Combine with other analysis
+# let analysis = parallel([
+#     || invoke_tool("question.classify.v1", #{text: msg}),
+#     || invoke_tool("sentiment.analyze.v1", #{text: msg}),
+#     || invoke_tool("urgency.detect.v1", #{text: msg})
+# ]);
+#
+# let q_type = analysis[0];
+# let sentiment = analysis[1];
+# let urgency = analysis[2];
+#
+# // Troubleshooting + high urgency = priority support
+# if q_type.question_type == "troubleshooting" && urgency.urgency == "high" {
+#     return invoke_tool("support.priority_troubleshoot.v1", #{
+#         message: msg,
+#         question_type: q_type,
+#         urgency: urgency
+#     });
+# }
+#
+# // Procedural + low urgency = knowledge base article
+# if q_type.question_type == "procedural" && urgency.urgency == "low" {
+#     let kb_article = search_knowledge_base(msg);
+#     if kb_article {
+#         return format_kb_article(kb_article);
+#     }
+# }
+# ```
+
+# Template Library:
+# ```rhai
+# // Pre-built response templates per question type
+# let templates = #{
+#     factual: "factual_response_template.txt",
+#     procedural: "step_by_step_template.txt",
+#     troubleshooting: "diagnostic_flow_template.txt",
+#     comparison: "comparison_table_template.txt"
+# };
+#
+# let template = load_template(templates[q_type.question_type]);
+# let response = render_template(template, #{
+#     user_question: msg,
+#     llm_context: ...
+# });
+# ```
+
+# Quality Metrics:
+# - Track user satisfaction by question type
+# - Measure response accuracy (factual questions)
+# - Measure completeness (procedural questions)
+# - Identify misclassifications
+# - Calculate avg response time by question type

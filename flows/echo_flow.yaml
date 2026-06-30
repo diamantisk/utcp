@@ -1,0 +1,40 @@
+flow:
+  name: echo_flow.v1
+  description: "Simple echo flow for testing"
+  version: "1.0.0"
+  tags:
+    - demo
+    - test
+
+  inputs:
+    - name: message
+      type: string
+      required: true
+      description: "Message to echo back"
+
+  outputs:
+    - name: echo
+      type: string
+      description: "Echoed message"
+
+  script: |
+    // Simple echo - return input as output
+    let msg = context.inputs.message;
+
+    context.log_info("Processing echo request");
+
+    context.emit_partial(#{
+      stage: "echoing",
+      progress: 0.5
+    });
+
+    context.log_info("Echo complete");
+
+    #{
+      echo: msg,
+      length: msg.len(),
+      uppercase: msg.to_upper()
+    }
+
+  config:
+    timeout_seconds: 30

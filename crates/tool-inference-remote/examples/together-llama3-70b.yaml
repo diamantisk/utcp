@@ -1,0 +1,62 @@
+# Together AI - Llama 3 70B
+# Tool: together.chat.llama3-70b.v1
+# Purpose: Fast, affordable LLM inference with Together AI
+
+tool_name: "together.chat.llama3-70b.v1"
+description: "Llama 3 70B via Together AI. Fast inference with competitive pricing."
+
+provider: "together_ai"
+model: "meta-llama/Llama-3-70b-chat-hf"
+
+auth:
+  type: "api_key"
+  key: "${TOGETHER_API_KEY}"
+
+task_type: "text-generation"
+timeout_ms: 30000
+max_retries: 3
+
+circuit_breaker:
+  failure_threshold: 5
+  success_threshold: 2
+  timeout_secs: 60
+
+utcp:
+  tags:
+    - "llm"
+    - "chat"
+    - "remote"
+    - "together_ai"
+    - "open-source"
+    - "llama"
+
+  categories:
+    - "inference.remote.text"
+    - "llm.chat"
+    - "llm.open_source"
+
+  use_cases:
+    - "Cost-effective high-quality chat"
+    - "Fast LLM inference at scale"
+    - "Production-grade open-source models"
+
+  avg_latency_ms: 500
+  cost_per_call: 0.0009  # ~$0.90 per million tokens
+  queue_capacity: 100
+  max_concurrency: 10
+
+default_params:
+  max_tokens: 1024
+  temperature: 0.7
+  top_p: 0.9
+
+# Pricing notes (Jan 2024):
+# - Llama 3 8B: $0.20/M tokens
+# - Llama 3 70B: $0.90/M tokens
+# - Mixtral 8x7B: $0.60/M tokens
+# - No per-request fees, pure token-based pricing
+
+# Usage:
+# ENDPOINT_CONFIG=examples/together-llama3-70b.yaml \
+# TOGETHER_API_KEY=xxxxx \
+# cargo run -p tool-inference-remote

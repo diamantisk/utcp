@@ -1,0 +1,137 @@
+# Language Detection Model
+# Tool: language.detect.v1
+# Purpose: Auto-detect user language for multilingual support
+
+tool_name: "language.detect.v1"
+description: "XLM-RoBERTa language detection. Identifies user language for automatic translation routing and language-specific LLM selection."
+
+model:
+  format: "onnx"
+  path: "./models/xlm-roberta-base-language-detection/model.onnx"
+  tokenizer: "./models/xlm-roberta-base-language-detection/tokenizer.json"
+
+type: "classification"
+
+# 20 most common languages
+labels:
+  - "en"  # English
+  - "zh"  # Chinese
+  - "es"  # Spanish
+  - "ar"  # Arabic
+  - "hi"  # Hindi
+  - "fr"  # French
+  - "ru"  # Russian
+  - "pt"  # Portuguese
+  - "de"  # German
+  - "ja"  # Japanese
+  - "it"  # Italian
+  - "ko"  # Korean
+  - "tr"  # Turkish
+  - "pl"  # Polish
+  - "nl"  # Dutch
+  - "el"  # Greek
+  - "sv"  # Swedish
+  - "cs"  # Czech
+  - "ro"  # Romanian
+  - "vi"  # Vietnamese
+
+performance:
+  max_tokens: 128  # Short text is enough for language detection
+  max_concurrency: 100  # Very fast model, high throughput
+  gpu: false
+  num_threads: 2
+  batch_size: 1
+
+utcp:
+  tags:
+    - "language"
+    - "detection"
+    - "multilingual"
+    - "auxiliary"
+    - "fast"
+  categories:
+    - "nlp.language"
+    - "conversation.multilingual"
+  use_cases:
+    - "Detect user language for automatic translation"
+    - "Route to language-specific LLM models"
+    - "Enable multilingual customer support"
+    - "Switch UI language automatically"
+  avg_latency_ms: 2
+  cost_per_call: 0.0
+  queue_capacity: 500
+
+examples:
+  - input:
+      text: "Hello, how can I help you today?"
+    output:
+      language: "en"
+      confidence: 0.99
+      language_name: "English"
+      latency_ms: 2
+
+  - input:
+      text: "Γεια σας, πώς μπορώ να σας βοηθήσω;"
+    output:
+      language: "el"
+      confidence: 0.98
+      language_name: "Greek"
+      latency_ms: 2
+
+  - input:
+      text: "Hola, ¿cómo puedo ayudarte hoy?"
+    output:
+      language: "es"
+      confidence: 0.97
+      language_name: "Spanish"
+      latency_ms: 2
+
+  - input:
+      text: "你好，我今天怎么帮助你？"
+    output:
+      language: "zh"
+      confidence: 0.96
+      language_name: "Chinese"
+      latency_ms: 2
+
+# Model: papluca/xlm-roberta-base-language-detection
+# Conversion:
+# python convert_to_onnx.py papluca/xlm-roberta-base-language-detection ./models
+
+# Startup:
+# MODEL_CONFIG=examples/language-detect.yaml cargo run -p tool-inference-local
+
+# Orchestrator Integration:
+# ```rhai
+# // Auto-detect language and route
+# let language = invoke_tool("language.detect.v1", #{text: user_message});
+#
+# // Route to language-specific LLM
+# let llm_tool = if language.language == "el" {
+#     "openai.chat.gpt4.greek.v1"  // Greek-optimized prompt
+# } else if language.language == "zh" {
+#     "openai.chat.gpt4.chinese.v1"
+# } else {
+#     "openai.chat.gpt4.v1"  // Default English
+# };
+#
+# invoke_tool(llm_tool, #{
+#     messages: [#{role: "user", content: user_message}]
+# });
+#
+# // Or trigger translation
+# if language.language != "en" && language.confidence > 0.9 {
+#     let translated = invoke_tool("translation.to_english.v1", #{
+#         text: user_message,
+#         source_lang: language.language
+#     });
+#     // Process translated text
+# }
+# ```
+
+# Use Cases:
+# 1. Multilingual Customer Support: Auto-detect and route to native speakers
+# 2. Translation Pipeline: Identify source language before translation
+# 3. Language-Specific LLMs: Use specialized models per language
+# 4. Analytics: Track language distribution of users
+# 5. Content Filtering: Apply language-specific moderation rules

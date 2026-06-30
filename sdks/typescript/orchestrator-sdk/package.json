@@ -1,0 +1,47 @@
+{
+  "name": "@utcp/orchestrator-sdk",
+  "version": "2.0.0",
+  "description": "TypeScript SDK for UTCP Flow Orchestrator - gRPC-based chat and workflow execution",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "proto"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format cjs,esm --dts",
+    "dev": "tsup src/index.ts --format cjs,esm --dts --watch",
+    "test": "vitest",
+    "lint": "eslint src",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "utcp",
+    "orchestrator",
+    "chat",
+    "workflow",
+    "rhai",
+    "grpc",
+    "streaming"
+  ],
+  "author": "UTCP",
+  "license": "MIT",
+  "dependencies": {
+    "@grpc/grpc-js": "^1.10.0",
+    "@grpc/proto-loader": "^0.7.13",
+    "uuid": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.6",
+    "@types/uuid": "^9.0.7",
+    "tsup": "^8.0.1",
+    "typescript": "^5.3.3",
+    "vitest": "^1.1.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/diamantisk/utcp_gateway.git",
+    "directory": "sdks/typescript/orchestrator-sdk"
+  }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "tool-context-parking"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+utcp-core = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tonic = { workspace = true }
+prost = { workspace = true }
+prost-types = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+parking_lot = { workspace = true }
+uuid = { workspace = true }

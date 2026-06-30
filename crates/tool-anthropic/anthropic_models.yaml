@@ -1,0 +1,73 @@
+# Anthropic Claude Models Configuration
+#
+# KEY RESOLUTION HIERARCHY (highest to lowest priority):
+# 1. Per-invocation 'api_key' parameter (BYOAPI)
+# 2. Tenant-specific key from 'tenant_api_key' parameter (scope-based)
+# 3. Global API key from ANTHROPIC_API_KEY env var
+
+api_key: null  # Optional: Set global API key or use ANTHROPIC_API_KEY env var
+
+tools:
+  claude-3-opus:
+    enabled: true
+    model: "claude-3-opus-20240229"
+    alias: "claude3-opus"
+    description: "Anthropic Claude 3 Opus - Most capable model"
+    tags:
+      - llm
+      - anthropic
+      - claude
+      - claude3
+      - opus
+      - tool-use  # Supports native tool use
+    default_params:
+      max_tokens: 4096
+      temperature: 0.7
+
+  claude-3-sonnet:
+    enabled: true
+    model: "claude-3-sonnet-20240229"
+    alias: "claude3-sonnet"
+    description: "Anthropic Claude 3 Sonnet - Balanced performance and speed"
+    tags:
+      - llm
+      - anthropic
+      - claude
+      - claude3
+      - sonnet
+      - tool-use
+    default_params:
+      max_tokens: 4096
+      temperature: 0.7
+
+  claude-3-haiku:
+    enabled: true
+    model: "claude-3-haiku-20240307"
+    alias: "claude3-haiku"
+    description: "Anthropic Claude 3 Haiku - Fastest and most cost-effective"
+    tags:
+      - llm
+      - anthropic
+      - claude
+      - claude3
+      - haiku
+      - tool-use
+    default_params:
+      max_tokens: 4096
+      temperature: 0.7
+
+  claude-3-5-sonnet:
+    enabled: false
+    model: "claude-3-5-sonnet-20241022"
+    alias: "claude35-sonnet"
+    description: "Anthropic Claude 3.5 Sonnet - Latest and most advanced"
+    tags:
+      - llm
+      - anthropic
+      - claude
+      - claude35
+      - sonnet
+      - tool-use
+    default_params:
+      max_tokens: 8192
+      temperature: 0.7

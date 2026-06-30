@@ -1,0 +1,179 @@
+# Docker Compose for Storage Metadata Service Testing
+# Usage: docker-compose -f docker-compose.storage-metadata.yml up
+
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: storage-metadata-postgres
+    environment:
+      POSTGRES_DB: storage_metadata
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: storage-metadata-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # UTCP Gateway (required for storage client)
+  utcp-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    container_name: utcp-gateway
+    ports:
+      - "50051:50051"
+    environment:
+      RUST_LOG: info
+      UTCP_ADDR: 0.0.0.0:50051
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "50051"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Storage Metadata Service
+  # ⚠️  SECURITY WARNING: Port 9100 is exposed for development/testing only!
+  # ⚠️  In production, use docker-compose.storage-metadata-secure.yml with Nginx proxy
+  # ⚠️  and remove the port exposure. Access API only via UTCP tool (storage_metadata.v1)
+    # Routes private object-store traffic through the upload proxy.
+  storage-metadata:
+    build:
+      context: .
+      dockerfile: crates/storage-metadata-service/Dockerfile
+    container_name: storage-metadata-service
+    ports:
+      - "9100:9100"  # DEVELOPMENT ONLY - Remove in production!
+    environment:
+      RUST_LOG: info
+      METADATA_LISTEN_ADDR: 0.0.0.0:9100
+      METADATA_PUBLIC_URL: http://localhost:9100
+      METADATA_POSTGRES_URL: postgres://postgres:password@postgres:5432/storage_metadata
+      METADATA_REDIS_URL: redis://redis:6379
+      METADATA_UTCP_GATEWAY: http://utcp-gateway:50051
+      METADATA_DEFAULT_UPLOAD_TTL_SECS: 3600
+      METADATA_MAX_UPLOAD_SIZE_BYTES: 5368709120
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      utcp-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9100/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # MinIO (S3-compatible storage for testing)
+  minio:
+    image: minio/minio:latest
+    container_name: minio-storage
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Upload Proxy Service (for local filesystem backend)
+  upload-proxy:
+    build:
+      context: .
+      dockerfile: crates/upload-proxy-service/Dockerfile
+    container_name: upload-proxy-service
+    ports:
+      - "8090:8090"
+    environment:
+      RUST_LOG: info
+      UPLOAD_PROXY_LISTEN_ADDR: 0.0.0.0:8090
+      UPLOAD_PROXY_STORAGE_BASE_PATH: /var/uploads
+      UPLOAD_PROXY_MAX_UPLOAD_SIZE_BYTES: 10737418240
+    volumes:
+      - upload_data:/var/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8090/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Storage Worker (tool-storage with multi-backend support)
+  storage-worker:
+    build:
+      context: .
+      dockerfile: crates/tool-storage/Dockerfile
+    container_name: storage-worker
+    environment:
+      RUST_LOG: info
+      UTCP_ADDR: http://utcp-gateway:50051
+      UTCP_INSTANCE_ID: storage-worker-1
+      STORAGE_WORKER_CONFIG: /config/storage-worker.yaml
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+    volumes:
+      - ./crates/tool-storage/config:/config
+      - upload_data:/var/uploads
+    depends_on:
+      utcp-gateway:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      upload-proxy:
+        condition: service_healthy
+
+  # Storage Metadata Worker (UTCP wrapper for Storage Metadata Service)
+  storage-metadata-worker:
+    build:
+      context: .
+      dockerfile: crates/storage-metadata-worker/Dockerfile
+    container_name: storage-metadata-worker
+    environment:
+      RUST_LOG: info
+      UTCP_ADDR: http://utcp-gateway:50051
+      UTCP_INSTANCE_ID: storage-metadata-worker-1
+      METADATA_SERVICE_URL: http://storage-metadata:9100
+    depends_on:
+      utcp-gateway:
+        condition: service_healthy
+      storage-metadata:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  upload_data:
+
+networks:
+  default:
+    name: storage-metadata-network

@@ -1,0 +1,532 @@
+services:
+  # UTCP Gateway - Core routing and discovery
+  gateway:
+    build:
+      context: .
+      target: gateway
+    container_name: utcp-gateway
+    ports:
+      - "50051:50051"  # gRPC API
+      - "9090:9090"    # Prometheus metrics
+    environment:
+      - RUST_LOG=info,utcp_core=debug
+      - UTCP_ADDR=0.0.0.0:50051
+      - UTCP_NODE_ID=gateway-main
+      - UTCP_PUBLIC_ENDPOINT=http://gateway:50051
+      - UTCP_METRICS_ADDR=0.0.0.0:9090
+      - UTCP_QUEUE_CAPACITY_DEFAULT=128
+      - UTCP_VALIDATION_STRICT=true
+    networks:
+      - utcp-network
+    healthcheck:
+      test: ["CMD", "/bin/sh", "-c", "timeout 5 nc -z localhost 50051 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # Flow Orchestrator - Workflow engine with Rhai scripting
+  orchestrator:
+    build:
+      context: .
+      target: orchestrator
+    container_name: utcp-orchestrator
+    ports:
+      - "50052:50052"  # gRPC API
+      - "8000:8000"    # HTTP API for flows
+    environment:
+      - RUST_LOG=info,flow_orchestrator=debug
+      - ORCHESTRATOR_ADDR=0.0.0.0:50052
+      - ORCHESTRATOR_HTTP_ADDR=0.0.0.0:8000
+      - UTCP_GATEWAY_URL=http://gateway:50051
+      - UTCP_ADDR=http://gateway:50051
+      - FLOWS_DIR=/opt/utcp/flows
+      - PROMPTS_DIR=/opt/utcp/prompt_repo
+      # Flow suspension/resumption storage
+      - REDIS_URL=redis://redis:6379
+      - POSTGRES_URL=postgres://utcp:utcp@postgres:5432/utcp
+      - RESUMABLE_BACKEND=statestore  # Options: memory, redis, postgres, statestore
+    depends_on:
+      gateway:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    volumes:
+      - ./flows:/opt/utcp/flows:ro
+      - ./prompt_repo:/opt/utcp/prompt_repo:ro
+    restart: unless-stopped
+
+  # Chat WebSocket Server - Real-time chat backend
+  chat-websocket-server:
+    build:
+      context: .
+      target: chat-websocket-server
+    container_name: utcp-chat-websocket-server
+    ports:
+      - "8080:8080"  # WebSocket API
+    environment:
+      - RUST_LOG=info
+      - ORCHESTRATOR_URL=http://orchestrator:8000
+      - CHAT_LISTEN_ADDR=0.0.0.0:8080
+    depends_on:
+      - orchestrator
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Chat UI - Vue.js frontend
+  chat-ui:
+    build:
+      context: ./chat-ui/frontend
+      dockerfile: Dockerfile
+    container_name: utcp-chat-ui
+    ports:
+      - "3001:80"  # HTTP (nginx serves static files)
+    depends_on:
+      - chat-websocket-server
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: Echo (simple testing tool)
+  worker-echo:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-echo
+    command: ["tool_echo"]
+    environment:
+      - RUST_LOG=info,tool_ollama=debug
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=echo-001
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: Inspector (metadata and debugging)
+  worker-inspector:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-inspector
+    command: ["tool_inspector"]
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=inspector-001
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: Script Runner (execute shell scripts)
+  worker-script-runner:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-script-runner
+    command: ["tool-script-runner"]
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=script-runner-001
+      - ALLOWED_COMMANDS=echo,cat,ls,pwd,date
+      - MAX_EXECUTION_TIME_SECS=30
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Ollama - LLM inference engine
+  ollama:
+    image: ollama/ollama:latest
+    container_name: utcp-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: Ollama (LLM chat via Ollama)
+  worker-ollama:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-ollama
+    command: ["tool_ollama"]
+    environment:
+      - RUST_LOG=info,tool_ollama=debug
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=ollama-001
+      - OLLAMA_URL=http://ollama:11434
+      - OLLAMA_MODELS_FILE=/opt/utcp/config/ollama_models.json
+      - OLLAMA_NAMESPACE=ollama
+      - OLLAMA_CONCURRENCY=2
+    depends_on:
+      gateway:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    networks:
+      - utcp-network
+    volumes:
+      - ./config:/opt/utcp/config:ro
+    restart: unless-stopped
+
+  # Worker: DeepSeek (alternative LLM provider)
+  worker-deepseek:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-deepseek
+    command: ["tool-deepseek"]
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=deepseek-001
+      - DEEPSEEK_CONFIG=/opt/utcp/config/deepseek_models.yaml
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    volumes:
+      - ./config:/opt/utcp/config:ro
+    restart: unless-stopped
+
+  worker-context-parking:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-context
+    command: ["tool-context-parking"]
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=context-001
+      - CONTEXT_SUMMARY_LLM=ollama.chat.llama3.2-1b.v1
+      - CONTEXT_SUMMARY_TIMEOUT_SECS=45
+    depends_on:
+      gateway:
+        condition: service_healthy
+      worker-ollama:
+        condition: service_started
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: Memory (Long-term memory for agents with Qdrant backend)
+  worker-memory:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-memory
+    command: ["tool-memory"]
+    environment:
+      - RUST_LOG=info,tool_memory=debug
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=memory-001
+      # Context Manager backend selection
+      - CONTEXT_BACKEND=qdrant
+      - QDRANT_URL=http://qdrant:6333
+    depends_on:
+      gateway:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: Knowledge (Persistent knowledge base for agents with Qdrant backend)
+  worker-knowledge:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-knowledge
+    command: ["tool-knowledge"]
+    environment:
+      - RUST_LOG=info,tool_knowledge=debug
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=knowledge-001
+      # Context Manager backend selection
+      - CONTEXT_BACKEND=qdrant
+      - QDRANT_URL=http://qdrant:6333
+    depends_on:
+      gateway:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: Webhook Ingress (HTTP -> UTCP bridge)
+  worker-webhook-ingress:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-webhook-ingress
+    command: ["tool_webhook_ingress"]
+    ports:
+      - "8081:8081"  # HTTP webhook endpoint
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=webhook-ingress-001
+      - HTTP_BIND_ADDR=0.0.0.0:8081
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: Webhook Processor (process webhooks)
+  worker-webhook-processor:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-webhook-processor
+    command: ["tool_webhook_processor"]
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=webhook-processor-001
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Prometheus - Metrics collection
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: utcp-prometheus
+    ports:
+      - "9091:9090"  # Prometheus UI (avoiding conflict with gateway metrics)
+    volumes:
+      - ./docker/config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Grafana - Metrics visualization
+  grafana:
+    image: grafana/grafana:latest
+    container_name: utcp-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./docker/config/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Redis - Caching layer for embeddings and active context
+  redis:
+    image: redis:7-alpine
+    container_name: utcp-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: Google Search (web search via Google Custom Search API)
+  worker-google-search:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-google-search
+    command: ["tool_google_search"]
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=google-search-001
+      # - GOOGLE_API_KEY=your_key_here  # Set globally or use BYOAPI
+      # - GOOGLE_SEARCH_ENGINE_ID=your_id_here
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: Brave Search (privacy-focused web search)
+  worker-brave-search:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-brave-search
+    command: ["tool_brave_search"]
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=brave-search-001
+      # - BRAVE_API_KEY=your_key_here  # Set globally or use BYOAPI
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Worker: OpenAI (GPT-4, GPT-3.5-turbo, etc.)
+  worker-openai:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-openai
+    command: ["tool_openai"]
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=openai-001
+      - OPENAI_CONFIG_PATH=/opt/utcp/config/openai_models.yaml
+      # - OPENAI_API_KEY=your_key_here  # Set globally or use BYOAPI/tenant keys
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    volumes:
+      - ./crates/tool-openai:/opt/utcp/config:ro
+    restart: unless-stopped
+
+  # Worker: Anthropic (Claude 3 Opus, Sonnet, Haiku)
+  worker-anthropic:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-anthropic
+    command: ["tool_anthropic"]
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=anthropic-001
+      - ANTHROPIC_CONFIG_PATH=/opt/utcp/config/anthropic_models.yaml
+      # - ANTHROPIC_API_KEY=your_key_here  # Set globally or use BYOAPI/tenant keys
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    volumes:
+      - ./crates/tool-anthropic:/opt/utcp/config:ro
+    restart: unless-stopped
+
+  # Worker: Google Gemini (Gemini 1.5 Pro, Flash)
+  worker-google-gemini:
+    build:
+      context: .
+      target: workers
+    container_name: utcp-worker-google-gemini
+    command: ["tool_google_gemini"]
+    environment:
+      - RUST_LOG=info
+      - UTCP_ADDR=http://gateway:50051
+      - UTCP_INSTANCE_ID=gemini-001
+      - GEMINI_CONFIG_PATH=/opt/utcp/config/gemini_models.yaml
+      # - GOOGLE_GEMINI_API_KEY=your_key_here  # Set globally or use BYOAPI/tenant keys
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - utcp-network
+    volumes:
+      - ./crates/tool-google-gemini:/opt/utcp/config:ro
+    restart: unless-stopped
+
+  # PostgreSQL + pgvector - Persistent context + hybrid search (BM25 via tsvector)
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: utcp-postgres
+    environment:
+      POSTGRES_USER: utcp
+      POSTGRES_PASSWORD: utcp
+      POSTGRES_DB: utcp
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U utcp -d utcp"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+  # Qdrant - Optional vector store for large-scale sessions
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: utcp-qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:6333/readyz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - utcp-network
+    restart: unless-stopped
+
+networks:
+  utcp-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.25.0.0/16
+
+volumes:
+  ollama-models:
+    driver: local
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
+  pg-data:
+    driver: local
+  redis-data:
+    driver: local
+  qdrant-data:
+    driver: local

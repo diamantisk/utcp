@@ -1,0 +1,21 @@
+[package]
+name = "tool-script-runner"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+utcp-core = { path = "../utcp-core" }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tonic = { workspace = true }
+prost = { workspace = true }
+prost-types = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+bytes = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+regex = { workspace = true }
+lazy_static = { workspace = true }
+shell-words = "1.1"

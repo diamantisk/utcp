@@ -1,0 +1,72 @@
+# Replicate - Stable Diffusion XL
+# Tool: replicate.image.sdxl.v1
+# Purpose: High-quality text-to-image generation
+
+tool_name: "replicate.image.sdxl.v1"
+description: "Stable Diffusion XL via Replicate. Generate high-quality images from text prompts."
+
+provider: "replicate"
+model: "stability-ai/sdxl"
+
+auth:
+  type: "api_key"
+  key: "${REPLICATE_API_TOKEN}"
+
+task_type: "text-to-image"
+timeout_ms: 120000  # Image generation can take time
+max_retries: 1  # Don't retry expensive operations
+
+circuit_breaker:
+  failure_threshold: 3
+  success_threshold: 2
+  timeout_secs: 180
+
+utcp:
+  tags:
+    - "image"
+    - "generation"
+    - "remote"
+    - "replicate"
+    - "text-to-image"
+    - "sdxl"
+    - "creative"
+
+  categories:
+    - "inference.remote.image"
+    - "creative.image_generation"
+    - "ai_art"
+
+  use_cases:
+    - "Generate product images from descriptions"
+    - "Create marketing visuals"
+    - "Produce artwork for presentations"
+    - "Visualize concepts and ideas"
+
+  avg_latency_ms: 8000
+  cost_per_call: 0.01  # ~$0.0024 per image
+  queue_capacity: 20
+  max_concurrency: 2
+
+default_params:
+  width: 1024
+  height: 1024
+  num_outputs: 1
+  num_inference_steps: 30
+  guidance_scale: 7.5
+  scheduler: "DPMSolverMultistep"
+
+# Usage:
+# ENDPOINT_CONFIG=examples/replicate-sdxl.yaml \
+# REPLICATE_API_TOKEN=r8_xxxxx \
+# cargo run -p tool-inference-remote
+
+# Example invocation via grpcurl:
+# grpcurl -d '{
+#   "start": {
+#     "tool_name": "replicate.image.sdxl.v1",
+#     "parameters": {
+#       "inputs": "{\"prompt\": \"A serene mountain landscape at sunset, photorealistic\"}",
+#       "num_outputs": "1"
+#     }
+#   }
+# }' localhost:50051 utcp.v1.UtcpServiceV1/Invoke

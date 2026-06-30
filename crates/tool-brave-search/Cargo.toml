@@ -1,0 +1,23 @@
+[package]
+name = "tool-brave-search"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "tool_brave_search"
+path = "src/main.rs"
+
+[dependencies]
+utcp-core = { path = "../utcp-core" }
+tonic = "0.12"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+anyhow = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+prost = "0.13"
+prost-types = "0.13"
+uuid = { version = "1", features = ["v7"] }
+reqwest = { version = "0.12", features = ["json"] }

@@ -1,0 +1,78 @@
+# Sentiment Analysis - DistilBERT
+#
+# Purpose: Emotional modulator for adjusting LLM behavior based on user sentiment
+# Latency: ~30ms on CPU, ~10ms on GPU
+# Cost: Free (local inference)
+#
+# Setup:
+# 1. Download model: https://huggingface.co/distilbert-base-uncased-finetuned-sst-2-english
+# 2. Export to ONNX format
+# 3. Update path below
+#
+# Run:
+# MODEL_CONFIG=./configs/auxiliary-models/sentiment-distilbert.yaml cargo run -p tool-inference-local
+
+tool_name: "sentiment.analyze.v1"
+
+description: "Fast sentiment analysis for detecting user emotions and adjusting LLM tone. Uses DistilBERT finetuned on SST-2 dataset."
+
+model:
+  format: onnx
+  path: "./models/sentiment/distilbert-sst2.onnx"
+  tokenizer: "./models/sentiment/tokenizer.json"
+
+type: sentiment
+
+# Sentiment labels (SST-2 dataset)
+labels:
+  - "negative"
+  - "positive"
+
+# Extended emotion labels (if using emotion-specific model)
+emotion_labels:
+  - "frustrated"
+  - "happy"
+  - "neutral"
+  - "confused"
+  - "excited"
+  - "angry"
+  - "sad"
+
+performance:
+  max_tokens: 512
+  max_concurrency: 10  # High concurrency for fast guards
+  gpu: false  # Set to true if GPU available
+  num_threads: 4
+  batch_size: 1
+
+utcp:
+  tags:
+    - "sentiment"
+    - "emotion"
+    - "modulator"
+    - "reflex"
+    - "auxiliary"
+  categories:
+    - "analysis"
+    - "analysis.sentiment"
+    - "emotion"
+  use_cases:
+    - "Detect user frustration and adjust LLM empathy"
+    - "Track conversation mood over time"
+    - "Trigger human escalation on negative sentiment"
+    - "Adjust LLM temperature based on user excitement"
+  avg_latency_ms: 30
+  cost_per_call: 0.0
+  queue_capacity: 100
+
+examples:
+  - input: "I'm so frustrated with this service!"
+    output:
+      label: "negative"
+      score: 0.95
+      emotion: "frustrated"
+  - input: "This is amazing! I love it!"
+    output:
+      label: "positive"
+      score: 0.98
+      emotion: "excited"

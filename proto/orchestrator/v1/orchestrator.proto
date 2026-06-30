@@ -1,0 +1,153 @@
+syntax = "proto3";
+
+package orchestrator.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+// Flow Orchestrator Service
+service FlowOrchestratorV1 {
+  // Execute a flow with bidirectional streaming
+  rpc ExecuteFlow(stream FlowRequest) returns (stream FlowResponse);
+
+  // List available flows
+  rpc ListFlows(ListFlowsRequest) returns (ListFlowsResponse);
+
+  // Resume a deferred flow
+  rpc ResumeFlow(ResumeFlowRequest) returns (stream FlowResponse);
+
+  // Validate a flow definition without executing
+  rpc ValidateFlow(ValidateFlowRequest) returns (ValidateFlowResponse);
+}
+
+// Client-to-server messages
+message FlowRequest {
+  oneof msg {
+    StartFlow start = 1;
+    FlowInput input = 2;        // Mid-execution input
+    CancelFlow cancel = 3;
+  }
+}
+
+message StartFlow {
+  string flow_name = 1;
+  map<string, google.protobuf.Value> inputs = 2;
+  string session_id = 3;
+  bool stream_partials = 4;     // Enable streaming updates from Rhai
+  string scope = 5;              // For scoped tool access
+  string trace_id = 6;
+}
+
+message FlowInput {
+  string session_id = 1;
+  map<string, google.protobuf.Value> data = 2;
+}
+
+message CancelFlow {
+  string session_id = 1;
+}
+
+// Server-to-client messages
+message FlowResponse {
+  oneof msg {
+    FlowStarted started = 1;
+    FlowPartial partial = 2;    // Streaming updates from Rhai
+    FlowOutput output = 3;       // Final result
+    FlowDeferred deferred = 4;   // Human-in-loop
+    FlowFailed failed = 5;
+    FlowLog log = 6;
+  }
+}
+
+message FlowStarted {
+  string session_id = 1;
+  string flow_name = 2;
+  google.protobuf.Timestamp started_at = 3;
+}
+
+message FlowPartial {
+  // Rhai emits custom structures via context.emit_partial()
+  map<string, google.protobuf.Value> data = 1;
+  string stage = 2;              // e.g., "classifying", "generating_response"
+  string content_type = 3;       // "text", "json", "markdown"
+  google.protobuf.Timestamp timestamp = 4;
+}
+
+message FlowOutput {
+  map<string, google.protobuf.Value> data = 1;
+  repeated string actions_taken = 2;
+  int64 duration_ms = 3;
+  google.protobuf.Timestamp completed_at = 4;
+}
+
+message FlowDeferred {
+  string resume_token = 1;
+  string reason = 2;
+  map<string, google.protobuf.Value> context = 3;
+  int64 ttl_seconds = 4;
+  google.protobuf.Timestamp deferred_at = 5;
+}
+
+message FlowFailed {
+  string error_code = 1;
+  string error_message = 2;
+  string stage = 3;              // Which stage failed
+  map<string, google.protobuf.Value> context = 4;
+  google.protobuf.Timestamp failed_at = 5;
+}
+
+message FlowLog {
+  string level = 1;              // "info", "warn", "error", "debug"
+  string message = 2;
+  google.protobuf.Timestamp timestamp = 3;
+  map<string, google.protobuf.Value> metadata = 4;
+}
+
+// ListFlows RPC
+message ListFlowsRequest {
+  string query = 1;
+  repeated string tags = 2;
+  bool include_disabled = 3;
+}
+
+message ListFlowsResponse {
+  repeated FlowInfo flows = 1;
+}
+
+message FlowInfo {
+  string name = 1;
+  string description = 2;
+  string version = 3;
+  repeated FlowParameter inputs = 4;
+  repeated FlowParameter outputs = 5;
+  repeated string tags = 6;
+  bool enabled = 7;
+  string required_scope = 8;
+}
+
+message FlowParameter {
+  string name = 1;
+  string type = 2;               // "string", "number", "boolean", "array", "object"
+  bool required = 3;
+  string description = 4;
+  google.protobuf.Value default_value = 5;
+}
+
+// ResumeFlow RPC
+message ResumeFlowRequest {
+  string resume_token = 1;
+  map<string, google.protobuf.Value> resume_data = 2;
+  string trace_id = 3;
+}
+
+// ValidateFlow RPC
+message ValidateFlowRequest {
+  string flow_yaml = 1;
+}
+
+message ValidateFlowResponse {
+  bool valid = 1;
+  repeated string errors = 2;
+  repeated string warnings = 3;
+  FlowInfo flow_info = 4;        // Parsed flow metadata if valid
+}

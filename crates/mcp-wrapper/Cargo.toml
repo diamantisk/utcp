@@ -1,0 +1,32 @@
+[package]
+name = "mcp-wrapper"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+# UTCP dependencies (from workspace)
+utcp-core = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+tonic = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+futures = { workspace = true }
+tokio-stream = { workspace = true }
+prost-types = { workspace = true }
+uuid = { workspace = true }
+
+# MCP dependencies (local to this crate only)
+# Using rmcp (official Rust MCP SDK)
+rmcp = { version = "0.7", features = ["client", "transport-child-process"] }
+tokio-tungstenite = { version = "0.21", features = ["rustls-tls-native-roots"] }
+tungstenite = "0.21"
+futures-util = "0.3"
+url = "2"
+http = "0.2"
+reqwest = { version = "0.12", features = ["rustls-tls", "json", "stream"] }
+
+[[bin]]
+name = "utcp_mcp_wrapper"
+path = "src/main.rs"

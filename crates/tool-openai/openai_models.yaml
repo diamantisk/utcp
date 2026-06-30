@@ -1,0 +1,63 @@
+# OpenAI Models Configuration
+#
+# This configuration defines which OpenAI models are exposed as UTCP tools.
+# Each enabled model becomes a separate virtual tool (e.g., openai.chat.gpt4o.v1)
+#
+# KEY RESOLUTION HIERARCHY (highest to lowest priority):
+# 1. Per-invocation 'api_key' parameter (BYOAPI)
+# 2. Tenant-specific key from context storage (scope-based)
+# 3. Global API key from OPENAI_API_KEY env var
+#
+# Multi-Tenancy:
+# - Tools can be scoped per tenant using 'scope:tenant_id' tag
+# - Tenant-specific keys stored in context.parking as: "openai_api_key:{tenant_id}"
+# - Flow orchestrator retrieves tenant keys and passes via parameters
+
+api_key: null  # Optional: Set global API key or use OPENAI_API_KEY env var
+api_base: "https://api.openai.com/v1"  # Override for Azure OpenAI or custom endpoints
+
+tools:
+  gpt-4o:
+    enabled: true
+    model: "gpt-4o"
+    alias: "gpt4o"
+    description: "OpenAI GPT-4o - Latest and most capable model"
+    tags:
+      - llm
+      - openai
+      - chat
+      - gpt4o
+      - function-calling  # Supports native function calling
+    default_params:
+      temperature: 0.7
+      max_tokens: 4096
+
+  gpt-4-turbo:
+    enabled: true
+    model: "gpt-4-turbo"
+    alias: "gpt4-turbo"
+    description: "OpenAI GPT-4 Turbo - Fast and capable"
+    tags:
+      - llm
+      - openai
+      - chat
+      - gpt4
+      - function-calling
+    default_params:
+      temperature: 0.7
+      max_tokens: 4096
+
+  gpt-3.5-turbo:
+    enabled: true
+    model: "gpt-3.5-turbo"
+    alias: "gpt35-turbo"
+    description: "OpenAI GPT-3.5 Turbo - Fast and cost-effective"
+    tags:
+      - llm
+      - openai
+      - chat
+      - gpt35
+      - function-calling
+    default_params:
+      temperature: 0.7
+      max_tokens: 4096

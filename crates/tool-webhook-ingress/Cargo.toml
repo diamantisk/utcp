@@ -1,0 +1,32 @@
+[package]
+name = "tool-webhook-ingress"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+utcp-core = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+tonic = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+bytes = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+http-body-util = { workspace = true }
+uuid = { workspace = true }
+tokio-stream = { workspace = true }
+prost-types = { workspace = true }
+dashmap = { workspace = true }
+prometheus = { workspace = true }
+lazy_static = { workspace = true }
+once_cell = { version = "1" }
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+urlencoding = "2.1"
+
+[[bin]]
+name = "tool_webhook_ingress"
+path = "src/main.rs"

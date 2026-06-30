@@ -1,0 +1,190 @@
+flow:
+  name: smart_discovery_examples.v1
+  description: "Examples of smart tool discovery patterns for efficient context usage"
+  version: "1.0.0"
+  tags:
+    - examples
+    - best-practices
+    - discovery
+
+  inputs:
+    - name: use_case
+      type: string
+      required: true
+      description: "Which discovery pattern to demonstrate"
+
+  outputs:
+    - name: results
+      type: object
+
+  script: |
+    let use_case = context.inputs.use_case;
+
+    // =================================================================
+    // PATTERN 1: Semantic Search (Natural Language)
+    // =================================================================
+    // Use when: User provides natural language task description
+    // Benefit: 95% context reduction vs listing all tools
+    if use_case == "semantic" {
+      let tools = context.list_tools(#{
+        semantic_query: "translate English text to Greek",
+        max_results: 5,
+        ranking: 4  // RELEVANCE_SCORE
+      });
+
+      return #{
+        pattern: "semantic",
+        description: "Natural language matching",
+        tools_found: tools.results.len(),
+        total_available: tools.total_available
+      };
+    }
+
+    // =================================================================
+    // PATTERN 2: Category-Based Discovery (Tags)
+    // =================================================================
+    // Use when: You know the tool category/domain
+    // Benefit: Precise filtering without semantic overhead
+    if use_case == "category" {
+      let tools = context.list_tools(#{
+        include_tags: ["llm", "chat"],      // Only LLM chat tools
+        exclude_tags: ["deprecated"],        // Skip old versions
+        max_results: 10,
+        ranking: 2  // USAGE_FREQUENCY (most popular first)
+      });
+
+      return #{
+        pattern: "category",
+        description: "Tag-based filtering",
+        tools_found: tools.results.len()
+      };
+    }
+
+    // =================================================================
+    // PATTERN 3: Hybrid Search (Semantic + Tags)
+    // =================================================================
+    // Use when: Combine natural language with category constraints
+    // Benefit: Best of both worlds - precise + flexible
+    if use_case == "hybrid" {
+      let tools = context.list_tools(#{
+        semantic_query: "analyze images with AI",
+        include_tags: ["vision", "ml"],     // Only vision/ML tools
+        exclude_tags: ["beta", "experimental"], // Production-ready only
+        max_results: 3,
+        ranking: 4  // RELEVANCE_SCORE
+      });
+
+      return #{
+        pattern: "hybrid",
+        description: "Semantic + tag filtering",
+        tools_found: tools.results.len()
+      };
+    }
+
+    // =================================================================
+    // PATTERN 4: Keyword Search (Fast & Simple)
+    // =================================================================
+    // Use when: Exact name/keyword known
+    // Benefit: Fastest, no semantic processing
+    if use_case == "keyword" {
+      let tools = context.list_tools(#{
+        query: "echo",                      // Keyword in name/description
+        max_results: 5,
+        ranking: 1  // ALPHABETICAL
+      });
+
+      return #{
+        pattern: "keyword",
+        description: "Simple keyword matching",
+        tools_found: tools.results.len()
+      };
+    }
+
+    // =================================================================
+    // PATTERN 5: Usage-Based Discovery (Popular Tools)
+    // =================================================================
+    // Use when: Want battle-tested, frequently used tools
+    // Benefit: Reliability - popular = proven
+    if use_case == "popular" {
+      let tools = context.list_tools(#{
+        semantic_query: "generate text",
+        max_results: 5,
+        ranking: 2,                         // USAGE_FREQUENCY
+        include_usage_stats: true           // Get invocation counts
+      });
+
+      // Sort by usage in Rhai
+      let sorted = [];
+      for tool in tools.results {
+        if tool.tool.metadata_v2 {
+          sorted.push(#{
+            name: tool.tool.name,
+            invocation_count: tool.tool.metadata_v2.invocation_count,
+            avg_success_rate: tool.tool.metadata_v2.avg_success_rate
+          });
+        }
+      }
+
+      return #{
+        pattern: "popular",
+        description: "Usage statistics based",
+        tools: sorted
+      };
+    }
+
+    // =================================================================
+    // PATTERN 6: Tenant-Scoped Discovery
+    // =================================================================
+    // Use when: Multi-tenant deployment
+    // Benefit: Automatic filtering by scope (tenant-specific + public tools)
+    // Note: Scope is passed via x-utcp-scope header and flows automatically
+    if use_case == "tenant" {
+      let tenant = context.get_scope();
+
+      let tools = context.list_tools(#{
+        semantic_query: "customer analytics",
+        max_results: 10
+        // Scope is AUTOMATICALLY propagated via metadata
+        // No need to pass it explicitly!
+      });
+
+      return #{
+        pattern: "tenant",
+        description: "Scoped discovery for multi-tenancy",
+        tenant: tenant,
+        tools_found: tools.results.len(),
+        note: "Includes tenant-specific + public tools only"
+      };
+    }
+
+    // =================================================================
+    // ANTI-PATTERN: Don't do this!
+    // =================================================================
+    if use_case == "bad" {
+      // ❌ BAD: List ALL tools without filters
+      let tools = context.list_tools(#{});
+
+      return #{
+        pattern: "anti-pattern",
+        description: "Listing ALL tools (WASTEFUL!)",
+        tools_found: tools.results.len(),
+        warning: "This wastes context! Always use filters.",
+        context_tokens_wasted: tools.results.len() * 50,  // ~50 tokens per tool
+        recommendation: "Use semantic_query + max_results + tags"
+      };
+    }
+
+    #{error: "Unknown use_case. Valid: semantic, category, hybrid, keyword, popular, tenant, bad"}
+
+  config:
+    timeout_seconds: 30
+    default_llm: "ollama.chat.llama3.2-1b.v1"
+
+  # Example invocations:
+  # - use_case: "semantic"  → Natural language search
+  # - use_case: "category"  → Tag-based filtering
+  # - use_case: "hybrid"    → Semantic + tags
+  # - use_case: "keyword"   → Fast keyword search
+  # - use_case: "popular"   → Usage-based discovery
+  # - use_case: "tenant"    → Multi-tenant scoped
+  # - use_case: "bad"       → Anti-pattern example

@@ -1,0 +1,75 @@
+# Intent Classification Model
+# Tool: intent.classify.v1
+# Purpose: Intelligent routing before LLM call based on user intent
+
+tool_name: "intent.classify.v1"
+description: "Binary intent classifier for intelligent routing. Categorizes user intents (cancel, support, billing, etc.) with confidence scores."
+
+model:
+  format: "onnx"
+  path: "./models/bert-intent-classifier/model.onnx"
+  tokenizer: "./models/bert-intent-classifier/tokenizer.json"
+
+type: "classification"
+
+labels:
+  - "cancel_subscription"
+  - "technical_support"
+  - "billing_inquiry"
+  - "product_question"
+  - "feature_request"
+  - "complaint"
+  - "general_chat"
+
+performance:
+  max_tokens: 128  # Intents are usually short
+  max_concurrency: 30
+  gpu: false
+  num_threads: 4
+  batch_size: 1
+
+utcp:
+  tags:
+    - "intent"
+    - "classification"
+    - "routing"
+    - "auxiliary"
+    - "fast"
+  categories:
+    - "nlp.classification"
+    - "conversation.routing"
+  use_cases:
+    - "Classify user intent before LLM processing"
+    - "Route conversations to specialized handlers"
+    - "Identify cancellation attempts for retention flow"
+    - "Detect support requests for priority escalation"
+  avg_latency_ms: 4
+  cost_per_call: 0.0
+  queue_capacity: 150
+
+examples:
+  - input:
+      text: "I want to cancel my subscription immediately"
+    output:
+      label: "cancel_subscription"
+      confidence: 0.96
+
+  - input:
+      text: "Why am I being charged $50 on my card?"
+    output:
+      label: "billing_inquiry"
+      confidence: 0.91
+
+  - input:
+      text: "The app keeps crashing when I try to upload files"
+    output:
+      label: "technical_support"
+      confidence: 0.89
+
+# Fine-tuning:
+# Use your own labeled dataset of customer intents
+# Train BERT classifier on: (text, intent_label) pairs
+# Convert to ONNX: python convert_to_onnx.py ./my-intent-model ./models
+
+# Startup:
+# MODEL_CONFIG=examples/intent-classify.yaml cargo run -p tool-inference-local

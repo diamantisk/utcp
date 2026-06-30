@@ -1,0 +1,70 @@
+# Databricks Model Serving - Custom Chat Model
+# Tool: databricks.chat.custom.v1
+# Purpose: Enterprise data platform with integrated ML serving
+
+tool_name: "databricks.chat.custom.v1"
+description: "Custom chat model served via Databricks Model Serving endpoints."
+
+provider: "databricks"
+model: "my-llama-model"  # Your model name in Databricks
+
+# Endpoint URL format: https://<workspace>.cloud.databricks.com/serving-endpoints/<endpoint-name>/invocations
+endpoint_url: "https://your-workspace.cloud.databricks.com/serving-endpoints/llama-chat/invocations"
+
+auth:
+  type: "bearer"
+  token: "${DATABRICKS_TOKEN}"  # Personal access token
+
+task_type: "text-generation"
+timeout_ms: 30000
+max_retries: 3
+
+circuit_breaker:
+  failure_threshold: 5
+  success_threshold: 2
+  timeout_secs: 60
+
+utcp:
+  tags:
+    - "llm"
+    - "chat"
+    - "remote"
+    - "databricks"
+    - "enterprise"
+    - "ml-platform"
+
+  categories:
+    - "inference.remote.text"
+    - "llm.chat"
+    - "enterprise.ml"
+
+  use_cases:
+    - "Enterprise ML serving with Databricks"
+    - "Integrated data pipeline and inference"
+    - "Custom fine-tuned models"
+
+  avg_latency_ms: 600
+  cost_per_call: 0.0  # Charged per DBU-hour, not per request
+  queue_capacity: 50
+  max_concurrency: 10
+
+default_params:
+  max_tokens: 1024
+  temperature: 0.7
+
+# Databricks features:
+# - Integrated with Delta Lake, MLflow, Unity Catalog
+# - Serverless or provisioned endpoints
+# - Auto-scaling and monitoring
+# - Charged per DBU (Databricks Unit) hour
+
+# Setup:
+# 1. Train/register model in Databricks ML
+# 2. Deploy to Model Serving endpoint
+# 3. Get endpoint URL from UI
+# 4. Create personal access token
+
+# Usage:
+# ENDPOINT_CONFIG=examples/databricks-chat.yaml \
+# DATABRICKS_TOKEN=dapi123xxxxx \
+# cargo run -p tool-inference-remote

@@ -1,0 +1,365 @@
+flow:
+  name: chat_agent.v1
+  description: |
+    Agentic chat assistant with conversation history and tool calling.
+    Implements an interactive chat workflow:
+    - Maintains conversation history per session
+    - Discovers and uses available UTCP tools dynamically
+    - LLM function calling for multi-turn agentic behavior
+    - Proper context window management
+    - Streaming responses
+  version: "1.0.0"
+  tags:
+    - chat
+    - agent
+    - function-calling
+    - conversation
+
+  inputs:
+    - name: user_message
+      type: string
+      required: true
+      description: "The user's current message"
+
+    - name: session_id
+      type: string
+      required: true
+      description: "Unique session identifier for context persistence"
+
+    - name: system_prompt
+      type: string
+      required: false
+      description: "Optional system prompt override"
+
+    - name: max_iterations
+      type: integer
+      required: false
+      description: "Maximum agentic loop iterations (default: 5)"
+
+    - name: context_window_tokens
+      type: integer
+      required: false
+      description: "Approximate token budget for context (default: 8000)"
+
+  outputs:
+    - name: response
+      type: string
+      description: "The assistant's final response"
+    - name: tools_used
+      type: array
+      description: "List of tools invoked during this turn"
+    - name: iterations
+      type: integer
+      description: "Number of agentic iterations performed"
+    - name: message_count
+      type: integer
+      description: "Total messages in conversation history"
+
+  script: |
+    // ===== AGENTIC CHAT ASSISTANT WITH TOOL CALLING =====
+    //
+    // This flow implements an interactive tool-using chat loop:
+    // 1. Loads conversation history from context.parking
+    // 2. Discovers available tools dynamically
+    // 3. Calls LLM with function calling enabled
+    // 4. Executes tool calls and feeds results back
+    // 5. Iterates until LLM provides final answer
+    // 6. Saves updated conversation history
+
+    let utcp = context.utcp();
+    let user_msg = context.inputs.user_message;
+    let session_id = context.inputs.session_id;
+    let max_iterations = context.inputs.get("max_iterations", 5);
+    let context_window = context.inputs.get("context_window_tokens", 8000);
+
+    context.log_info(`[Chat Agent] Session: ${session_id}, Message: "${user_msg}"`);
+
+    // ===== PHASE 1: LOAD CONVERSATION HISTORY =====
+    context.emit_partial(#{
+      stage: "load_history",
+      session_id: session_id
+    });
+
+    // Get or initialize conversation histories map
+    let all_histories = context.parking.get("conversation_histories");
+    if all_histories == () || type_of(all_histories) != "map" {
+      all_histories = #{};
+    }
+
+    // Get this session's history
+    let history = all_histories[session_id];
+    if history == () || type_of(history) != "array" {
+      history = [];
+    }
+
+    let initial_msg_count = history.len();
+    context.log_info(`Loaded ${initial_msg_count} messages from history`);
+
+    // ===== PHASE 2: BUILD SYSTEM PROMPT =====
+    let system_prompt = context.inputs.get("system_prompt", "");
+    if system_prompt == "" {
+      system_prompt = "You are a helpful AI assistant with access to various tools and capabilities. When users ask you to perform tasks, you can discover and use available tools to help them.\n\nWhen using tools:\n- Think step-by-step and explain your reasoning\n- Use multiple tools if needed to complete complex tasks\n- Explain what each tool does and why you're using it\n- Synthesize results into a clear, helpful response\n\nBe conversational, clear, and helpful. Reference previous context when relevant.";
+    }
+
+    // ===== PHASE 3: DISCOVER AVAILABLE TOOLS =====
+    context.emit_partial(#{
+      stage: "discover_tools"
+    });
+
+    context.log_info("Discovering available tools...");
+
+    let tools_result = utcp.invoke("utcp.list_tools.v1", #{
+      semantic_query: user_msg,
+      max_results: 20,
+      ranking: 4  // RELEVANCE_SCORE
+    }).await_output();
+
+    let tools_array = try {
+      json_get(tools_result, "results", [])
+    } catch {
+      []
+    };
+
+    let tool_count = tools_array.len();
+    context.log_info(`Found ${tool_count} relevant tools`);
+
+    // ===== PHASE 4: DETECT LLM AND CONVERT TOOLS TO FUNCTIONS =====
+    let llm_tool = context.get_llm();
+    context.log_info(`Using LLM: ${llm_tool}`);
+
+    // Detect provider
+    let provider = if llm_tool.contains("openai") || llm_tool.contains("gpt") {
+      "openai"
+    } else if llm_tool.contains("anthropic") || llm_tool.contains("claude") {
+      "anthropic"
+    } else if llm_tool.contains("ollama") {
+      "ollama"
+    } else if llm_tool.contains("gemini") {
+      "gemini"
+    } else {
+      "openai"  // Default
+    };
+
+    context.log_info(`Provider: ${provider}`);
+
+    // Convert tools to function schemas
+    let adapter = function_calling_adapter(provider);
+    let functions = [];
+
+    for tool_entry in tools_array {
+      let tool_info = json_get(tool_entry, "tool", #{});
+
+      try {
+        let func_schema = adapter.tool_to_function(tool_info);
+        functions.push(func_schema);
+      } catch (err) {
+        context.log_warn(`Failed to convert tool ${tool_info.name}: ${err}`);
+      }
+    }
+
+    context.log_info(`Converted ${functions.len()} tools to function schemas`);
+
+    // ===== PHASE 5: AGENTIC LOOP =====
+    let iteration = 0;
+    let tools_used = [];
+    let final_response = "";
+    let continue_loop = true;
+
+    // Build initial messages array
+    let messages = [#{
+      role: "system",
+      content: system_prompt
+    }];
+
+    // Add conversation history
+    for msg in history {
+      messages.push(msg);
+    }
+
+    // Add current user message
+    let user_msg_obj = #{
+      role: "user",
+      content: user_msg
+    };
+    messages.push(user_msg_obj);
+
+    while continue_loop && iteration < max_iterations {
+      iteration += 1;
+
+      context.emit_partial(#{
+        stage: "llm_thinking",
+        iteration: iteration,
+        max_iterations: max_iterations
+      });
+
+      context.log_info(`[Iteration ${iteration}/${max_iterations}] Calling LLM with ${functions.len()} available functions`);
+
+      // ===== CALL LLM WITH FUNCTION CALLING =====
+      let llm_params = #{
+        messages: messages,
+        stream: false,
+        temperature: 0.7,
+        max_tokens: 2000
+      };
+
+      // Add functions if available
+      if functions.len() > 0 {
+        llm_params = adapter.add_functions_to_request(llm_params, functions);
+      }
+
+      let llm_result = utcp.invoke(llm_tool, llm_params).await_output();
+
+      // Parse response
+      let response_text = extract_text(llm_result);
+      let tool_calls = adapter.extract_tool_calls(llm_result);
+
+      context.log_info(`LLM response: ${response_text.len()} chars, ${tool_calls.len()} tool calls`);
+
+      // Add assistant message to history
+      let assistant_msg = #{
+        role: "assistant",
+        content: response_text
+      };
+
+      if tool_calls.len() > 0 {
+        // Store tool calls in message (OpenAI format)
+        assistant_msg.tool_calls = tool_calls;
+      }
+
+      messages.push(assistant_msg);
+
+      // ===== CHECK FOR TOOL CALLS =====
+      if tool_calls.len() == 0 {
+        // No tool calls - LLM provided final response
+        context.log_info("LLM provided final response (no tool calls)");
+        final_response = response_text;
+        continue_loop = false;
+      } else {
+        // Execute tool calls
+        context.emit_partial(#{
+          stage: "execute_tools",
+          tool_count: tool_calls.len(),
+          iteration: iteration
+        });
+
+        context.log_info(`Executing ${tool_calls.len()} tool call(s)...`);
+
+        for tool_call in tool_calls {
+          let tool_name = json_get(tool_call, "function.name", "");
+          let tool_args = json_get(tool_call, "function.arguments", #{});
+          let call_id = json_get(tool_call, "id", `call_${iteration}`);
+
+          if tool_name == "" {
+            context.log_warn("Tool call missing name, skipping");
+            continue;
+          }
+
+          context.log_info(`  → Invoking: ${tool_name}`);
+
+          try {
+            // Invoke the tool via UTCP
+            let tool_result = utcp.invoke(tool_name, tool_args).await_output();
+
+            tools_used.push(tool_name);
+
+            // Convert result to string for LLM
+            let result_str = if type_of(tool_result) == "string" {
+              tool_result
+            } else {
+              to_json(tool_result)
+            };
+
+            // Add tool result to messages
+            let tool_msg = #{
+              role: "tool",
+              tool_call_id: call_id,
+              name: tool_name,
+              content: result_str
+            };
+
+            messages.push(tool_msg);
+
+            context.log_info(`  ✓ ${tool_name} completed: ${result_str.len()} chars`);
+
+          } catch (err) {
+            context.log_error(`  ✗ ${tool_name} failed: ${err}`);
+
+            // Add error as tool result
+            let error_msg = #{
+              role: "tool",
+              tool_call_id: call_id,
+              name: tool_name,
+              content: `Error: ${err}`
+            };
+
+            messages.push(error_msg);
+          }
+        }
+
+        context.log_info("All tool calls completed, continuing loop...");
+      }
+    }
+
+    // Check if we hit max iterations
+    if iteration >= max_iterations && continue_loop {
+      context.log_warn(`Reached max iterations (${max_iterations}), forcing final response`);
+
+      // Call LLM one more time without functions to force final answer
+      let final_llm_result = utcp.invoke(llm_tool, #{
+        messages: messages + [#{
+          role: "user",
+          content: "Please provide your final response based on the tool results above. Do not call any more tools."
+        }],
+        stream: false,
+        temperature: 0.7,
+        max_tokens: 2000
+      }).await_output();
+
+      final_response = extract_text(final_llm_result);
+    }
+
+    // ===== PHASE 6: SAVE CONVERSATION HISTORY =====
+    context.emit_partial(#{
+      stage: "save_history"
+    });
+
+    // Add final assistant response to history (if not already there)
+    if final_response != "" {
+      let last_msg = messages[messages.len() - 1];
+      if last_msg.role != "assistant" {
+        messages.push(#{
+          role: "assistant",
+          content: final_response
+        });
+      }
+    }
+
+    // Extract conversation turns (skip system message)
+    let updated_history = [];
+    for msg in messages {
+      if msg.role != "system" {
+        updated_history.push(msg);
+      }
+    }
+
+    // Save back to context.parking
+    all_histories[session_id] = updated_history;
+    context.parking.set("conversation_histories", all_histories);
+
+    context.log_info(`Saved conversation history: ${updated_history.len()} messages`);
+
+    // ===== STREAM FINAL RESPONSE =====
+    context.emit_partial(#{
+      stage: "complete",
+      response: final_response
+    });
+
+    // ===== RETURN RESULT =====
+    context.log_info(`[Chat Agent] Complete: ${iteration} iterations, ${tools_used.len()} tools used`);
+
+    return #{
+      response: final_response,
+      tools_used: tools_used,
+      iterations: iteration,
+      message_count: updated_history.len()
+    };

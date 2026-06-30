@@ -1,0 +1,68 @@
+# Sentiment Analysis Model
+# Tool: sentiment.analyze.v1
+# Purpose: Real-time sentiment detection for conversation flow adaptation
+
+tool_name: "sentiment.analyze.v1"
+description: "Real-time sentiment analysis (positive/negative/neutral) with emotion breakdown for adaptive conversation responses."
+
+model:
+  format: "onnx"
+  path: "./models/distilbert-base-uncased-finetuned-sst-2/model.onnx"
+  tokenizer: "./models/distilbert-base-uncased-finetuned-sst-2/tokenizer.json"
+
+type: "sentiment"
+
+labels:
+  - "negative"
+  - "positive"
+
+# Emotion detection (optional, requires multi-head model)
+emotion_labels:
+  - "anger"
+  - "disappointment"
+  - "frustration"
+  - "joy"
+  - "satisfaction"
+
+performance:
+  max_tokens: 256  # Short messages
+  max_concurrency: 50  # High throughput for real-time
+  gpu: false
+  num_threads: 4
+  batch_size: 1
+
+utcp:
+  tags:
+    - "sentiment"
+    - "auxiliary"
+    - "conversation"
+    - "realtime"
+    - "fast"
+  categories:
+    - "nlp.sentiment"
+    - "conversation.analysis"
+  use_cases:
+    - "Analyze sentiment of user messages in real-time"
+    - "Detect emotional tone for adaptive responses"
+    - "Monitor conversation mood"
+    - "Identify frustrated users for escalation"
+  avg_latency_ms: 3
+  cost_per_call: 0.0
+  queue_capacity: 200
+
+examples:
+  - input:
+      text: "I'm so frustrated with this, nothing works!"
+    output:
+      sentiment: "negative"
+      confidence: 0.94
+      emotions:
+        anger: 0.7
+        frustration: 0.9
+        disappointment: 0.6
+
+# Conversion command:
+# python convert_to_onnx.py distilbert-base-uncased-finetuned-sst-2-english ./models
+
+# Startup:
+# MODEL_CONFIG=examples/sentiment-analyze.yaml cargo run -p tool-inference-local

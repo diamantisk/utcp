@@ -1,0 +1,377 @@
+flow:
+  name: podcast_repurposing.v1
+  description: |
+    Podcast repurposing workflow with long-running transcription.
+
+    Use case: Convert podcast audio to multiple content formats
+    1. User provides podcast audio URL
+    2. Flow starts Whisper transcription (10-30 minutes for 1-hour podcast)
+    3. **Flow suspends and "goes to sleep"** while Whisper processes
+    4. Whisper service posts webhook when transcription completes
+    5. **Flow "wakes up"** and continues with content generation:
+       - Generate summary (LLM)
+       - Create blog post (LLM)
+       - Extract social media snippets (LLM)
+       - Generate show notes (LLM)
+
+    This pattern prevents the flow from being "stuck" waiting for Whisper.
+    The gateway resources are freed while transcription runs externally.
+
+    Webhook format:
+    POST /api/resume/{resume_token}
+    {
+      "job_id": "whisper_12345",
+      "status": "completed",
+      "transcript": "Full transcript text...",
+      "duration_seconds": 1234,
+      "language": "en",
+      "completed_at": "2024-01-15T14:30:00Z"
+    }
+  version: "1.0.0"
+  tags:
+    - podcast
+    - transcription
+    - long-running
+    - whisper
+    - content-generation
+    - async
+    - webhook
+
+  inputs:
+    - name: podcast_audio_url
+      type: string
+      required: true
+      description: "URL of podcast audio file (mp3, wav, m4a)"
+
+    - name: podcast_title
+      type: string
+      required: true
+      description: "Title of the podcast episode"
+
+    - name: podcast_description
+      type: string
+      required: false
+      description: "Brief description of the episode"
+
+    - name: language
+      type: string
+      required: false
+      description: "Audio language (en, es, fr, etc.). Default: auto-detect"
+
+    - name: generate_blog_post
+      type: boolean
+      required: false
+      description: "Generate blog post from transcript. Default: true"
+
+    - name: generate_social_snippets
+      type: boolean
+      required: false
+      description: "Generate social media snippets. Default: true"
+
+  outputs:
+    - name: status
+      type: string
+      description: "processing, completed, failed"
+    - name: transcript
+      type: string
+      description: "Full podcast transcript"
+    - name: summary
+      type: string
+      description: "Executive summary of podcast"
+    - name: blog_post
+      type: string
+      description: "Generated blog post (if requested)"
+    - name: social_snippets
+      type: array
+      description: "Social media snippets (if requested)"
+    - name: show_notes
+      type: string
+      description: "Generated show notes with timestamps"
+    - name: processing_duration_seconds
+      type: number
+      description: "Total processing time"
+
+  script: |
+    // ===== PODCAST REPURPOSING WORKFLOW =====
+
+    let start_time = timestamp();
+    let utcp = context.utcp();
+
+    context.log_info("=== Podcast Repurposing Flow Started ===");
+    context.log_info(`Podcast: ${context.inputs.podcast_title}`);
+    context.log_info(`Audio URL: ${context.inputs.podcast_audio_url}`);
+
+    let language = context.inputs.get("language", "auto");
+    let generate_blog = context.inputs.get("generate_blog_post", true);
+    let generate_social = context.inputs.get("generate_social_snippets", true);
+
+    // ===== PHASE 1: VALIDATE INPUT =====
+    if (context.inputs.podcast_audio_url == "" || context.inputs.podcast_title == "") {
+        context.log_error("Missing required fields");
+        return #{
+            status: "failed",
+            error: "podcast_audio_url and podcast_title are required"
+        };
+    }
+
+    // ===== PHASE 2: CHECK IF RESUMED (Whisper completed) =====
+    if (context.is_resumed()) {
+        context.log_info("✅ Flow resumed - Whisper transcription completed!");
+
+        let resume_data = context.get_resume_data();
+        let job_id = resume_data.get("job_id", "unknown");
+        let job_status = resume_data.get("status", "unknown");
+        let transcript = resume_data.get("transcript", "");
+        let whisper_duration = resume_data.get("duration_seconds", 0);
+        let detected_language = resume_data.get("language", "unknown");
+        let completed_at = resume_data.get("completed_at", "");
+
+        context.log_info(`Job ID: ${job_id}`);
+        context.log_info(`Transcription took: ${whisper_duration}s`);
+        context.log_info(`Detected language: ${detected_language}`);
+        context.log_info(`Transcript length: ${transcript.len()} chars`);
+
+        if (job_status != "completed" || transcript == "") {
+            context.log_error("Transcription failed or empty");
+            return #{
+                status: "failed",
+                job_id: job_id,
+                error: resume_data.get("error", "Transcription failed or empty transcript"),
+                whisper_duration_seconds: whisper_duration
+            };
+        }
+
+        // ===== PHASE 3: CONTENT GENERATION (After Whisper) =====
+        context.log_info("🎨 Starting content generation...");
+
+        // Step 1: Generate summary
+        context.log_info("Step 1/4: Generating summary...");
+        let summary = "";
+        try {
+            let summary_result = utcp.invoke("anthropic.chat.claude-sonnet-4.v1", #{
+                messages: [#{
+                    role: "user",
+                    content: `Please provide a concise 3-paragraph summary of this podcast episode titled "${context.inputs.podcast_title}":\n\n${transcript}`
+                }],
+                max_tokens: 1024,
+                temperature: 0.7
+            }).await_output();
+
+            summary = summary_result.content[0].text;
+            context.log_info(`✅ Summary generated (${summary.len()} chars)`);
+        } catch (err) {
+            context.log_warn(`Summary generation failed: ${err}`);
+            summary = "Summary generation failed";
+        }
+
+        // Step 2: Generate blog post (if requested)
+        context.log_info("Step 2/4: Generating blog post...");
+        let blog_post = "";
+        if (generate_blog) {
+            try {
+                let blog_result = utcp.invoke("anthropic.chat.claude-sonnet-4.v1", #{
+                    messages: [#{
+                        role: "user",
+                        content: `Transform this podcast transcript into an engaging blog post (800-1200 words) with:
+- Catchy headline
+- Introduction
+- Key points with subheadings
+- Conclusion
+- Call to action
+
+Podcast: "${context.inputs.podcast_title}"
+Transcript: ${transcript}`
+                    }],
+                    max_tokens: 4096,
+                    temperature: 0.8
+                }).await_output();
+
+                blog_post = blog_result.content[0].text;
+                context.log_info(`✅ Blog post generated (${blog_post.len()} chars)`);
+            } catch (err) {
+                context.log_warn(`Blog post generation failed: ${err}`);
+                blog_post = "Blog post generation failed";
+            }
+        } else {
+            context.log_info("⏭️  Blog post generation skipped");
+        }
+
+        // Step 3: Generate social media snippets (if requested)
+        context.log_info("Step 3/4: Generating social snippets...");
+        let social_snippets = [];
+        if (generate_social) {
+            try {
+                let social_result = utcp.invoke("anthropic.chat.claude-sonnet-4.v1", #{
+                    messages: [#{
+                        role: "user",
+                        content: `Extract 5 engaging social media snippets from this podcast transcript. Each should be:
+- Twitter/X length (280 chars max)
+- Standalone and quotable
+- Include key insight or takeaway
+- Use emoji where appropriate
+
+Podcast: "${context.inputs.podcast_title}"
+Transcript: ${transcript}
+
+Format as JSON array: ["snippet1", "snippet2", ...]`
+                    }],
+                    max_tokens: 1024,
+                    temperature: 0.9
+                }).await_output();
+
+                let snippets_text = social_result.content[0].text;
+                // Parse JSON array (simplified - production would use proper JSON parsing)
+                social_snippets = parse_json(snippets_text);
+
+                context.log_info(`✅ Generated ${social_snippets.len()} social snippets`);
+            } catch (err) {
+                context.log_warn(`Social snippets generation failed: ${err}`);
+                social_snippets = ["Social snippet generation failed"];
+            }
+        } else {
+            context.log_info("⏭️  Social snippets generation skipped");
+        }
+
+        // Step 4: Generate show notes
+        context.log_info("Step 4/4: Generating show notes...");
+        let show_notes = "";
+        try {
+            let notes_result = utcp.invoke("anthropic.chat.claude-sonnet-4.v1", #{
+                messages: [#{
+                    role: "user",
+                    content: `Create detailed show notes for this podcast with:
+- Episode overview (2-3 sentences)
+- Key topics discussed (bullet points)
+- Notable quotes
+- Resources mentioned (if any)
+- Timestamps for major topics (estimate based on flow)
+
+Podcast: "${context.inputs.podcast_title}"
+Transcript: ${transcript}`
+                }],
+                max_tokens: 2048,
+                temperature: 0.7
+            }).await_output();
+
+            show_notes = notes_result.content[0].text;
+            context.log_info(`✅ Show notes generated (${show_notes.len()} chars)`);
+        } catch (err) {
+            context.log_warn(`Show notes generation failed: ${err}`);
+            show_notes = "Show notes generation failed";
+        }
+
+        let total_elapsed = timestamp() - start_time;
+
+        context.log_info("🎉 Podcast repurposing completed!");
+        context.log_info(`Total time: ${total_elapsed}s (Whisper: ${whisper_duration}s, Content gen: ${total_elapsed - whisper_duration}s)`);
+
+        return #{
+            status: "completed",
+            job_id: job_id,
+            podcast: #{
+                title: context.inputs.podcast_title,
+                description: context.inputs.get("podcast_description", ""),
+                audio_url: context.inputs.podcast_audio_url,
+                language: detected_language
+            },
+            transcript: transcript,
+            summary: summary,
+            blog_post: blog_post,
+            social_snippets: social_snippets,
+            show_notes: show_notes,
+            processing_times: #{
+                whisper_seconds: whisper_duration,
+                content_generation_seconds: total_elapsed - whisper_duration,
+                total_seconds: total_elapsed
+            },
+            completed_at: completed_at
+        };
+
+    } else {
+        // ===== PHASE 4: START WHISPER AND SUSPEND =====
+        context.log_info("🎙️  Starting Whisper transcription job...");
+        context.log_info("⏱️  This will take 10-30 minutes for a 1-hour podcast");
+        context.log_info("💤 Flow will SUSPEND while Whisper processes");
+
+        // Simulate starting external Whisper job
+        // In production, this would call:
+        // - OpenAI Whisper API
+        // - Replicate.com Whisper endpoint
+        // - Self-hosted Whisper service
+        // - AssemblyAI / Deepgram / Rev.ai
+
+        let job_id = `whisper_${uuid()}`;
+
+        context.log_info(`Whisper job created: ${job_id}`);
+        context.log_info(`Audio file: ${context.inputs.podcast_audio_url}`);
+        context.log_info(`Target language: ${language}`);
+
+        // Generate correlation ID for webhook routing
+        let correlation_id = `podcast_${job_id}`;
+
+        // Prepare suspension context (saved in Redis/PostgreSQL)
+        let suspend_context = #{
+            job_id: job_id,
+            podcast_title: context.inputs.podcast_title,
+            podcast_description: context.inputs.get("podcast_description", ""),
+            audio_url: context.inputs.podcast_audio_url,
+            language: language,
+            generate_blog_post: generate_blog,
+            generate_social_snippets: generate_social,
+            started_at: start_time,
+            correlation_id: correlation_id
+        };
+
+        // **KEY: Suspend flow for 2 hours (Whisper can take 10-30 min)**
+        // Flow "goes to sleep" - no resources held!
+        let token = context.suspend_for_webhook(
+            correlation_id,
+            suspend_context,
+            7200  // 2 hours TTL (plenty of buffer)
+        );
+
+        context.log_info(`✅ Flow suspended with token: ${token}`);
+        context.log_info("🌙 Flow is now asleep - gateway resources freed");
+
+        // Construct webhook resume URL for Whisper service
+        let resume_url = `http://localhost:8081/api/resume/${token}`;
+
+        context.log_info(`📡 Whisper service should POST to: ${resume_url}`);
+        context.log_info(`Payload format: {"job_id": "${job_id}", "status": "completed", "transcript": "...", "duration_seconds": 1234}`);
+
+        // Example: Call external Whisper service
+        // POST https://whisper-api.example.com/transcribe
+        // {
+        //   "audio_url": context.inputs.podcast_audio_url,
+        //   "language": language,
+        //   "callback_url": resume_url,  // <-- Whisper will POST here when done
+        //   "correlation_id": correlation_id
+        // }
+
+        context.log_info("💡 In production, the Whisper service will:");
+        context.log_info("  1. Download and process audio (10-30 minutes)");
+        context.log_info("  2. POST transcript to resume URL when complete");
+        context.log_info("  3. Flow will automatically wake up and continue");
+
+        return #{
+            status: "processing",
+            phase: "transcription",
+            job_id: job_id,
+            resume_token: token,
+            correlation_id: correlation_id,
+            resume_url: resume_url,
+            instructions: [
+                "Flow is suspended while Whisper processes audio",
+                `Whisper service should POST to: ${resume_url}`,
+                "Flow will automatically resume when webhook received",
+                "Expected duration: 10-30 minutes for 1-hour podcast"
+            ],
+            expires_in_hours: 2,
+            podcast: #{
+                title: context.inputs.podcast_title,
+                audio_url: context.inputs.podcast_audio_url,
+                language: language
+            },
+            suspended_at: start_time
+        };
+    }

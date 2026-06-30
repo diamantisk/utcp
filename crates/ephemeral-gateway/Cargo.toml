@@ -1,0 +1,58 @@
+[package]
+name = "ephemeral-gateway"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "ephemeral_gateway"
+path = "src/main.rs"
+
+[dependencies]
+# Core UTCP
+utcp-core = { path = "../utcp-core" }
+
+# gRPC and protobuf
+tonic = "0.12"
+prost = "0.13"
+prost-types = "0.13"
+
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+
+# WebSocket
+axum = { version = "0.7", features = ["ws"] }
+tower = "0.4"
+tower-http = { version = "0.5", features = ["cors", "trace"] }
+
+# JSON serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# JWT authentication
+jsonwebtoken = "9"
+
+# Logging and tracing
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Utilities
+uuid = { version = "1", features = ["v4", "serde"] }
+thiserror = "1"
+anyhow = "1"
+dashmap = "6"
+parking_lot = "0.12"
+
+# Time and duration
+chrono = { version = "0.4", features = ["serde"] }
+
+# Metrics
+prometheus = "0.13"
+lazy_static = "1.4"
+
+# Rate limiting
+governor = "0.6"
+nonzero_ext = "0.3"
+
+[dev-dependencies]
+tokio-test = "0.4"

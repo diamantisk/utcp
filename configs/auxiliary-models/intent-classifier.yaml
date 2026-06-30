@@ -1,0 +1,81 @@
+# Intent Classification - Zero-Shot or Fine-tuned
+#
+# Purpose: Attention gate for filtering available tools based on detected intent
+# Latency: ~40ms on CPU, ~15ms on GPU
+# Cost: Free (local inference)
+#
+# Setup:
+# 1. Download model: https://huggingface.co/facebook/bart-large-mnli (zero-shot)
+#    OR fine-tune your own intent classifier
+# 2. Export to ONNX format
+# 3. Update path below
+#
+# Run:
+# MODEL_CONFIG=./configs/auxiliary-models/intent-classifier.yaml cargo run -p tool-inference-local
+
+tool_name: "intent.classify.v1"
+
+description: "Fast intent classification for filtering tool availability based on user intent. Uses zero-shot BART or fine-tuned classifier."
+
+model:
+  format: onnx
+  path: "./models/intent/bart-mnli.onnx"
+  tokenizer: "./models/intent/tokenizer.json"
+
+type: intent
+
+# Intent categories (customize based on your use case)
+labels:
+  - "question"       # User asking a question
+  - "command"        # User requesting an action
+  - "chitchat"       # Casual conversation
+  - "help"          # User needs assistance
+  - "clarification"  # User is confused
+  - "complaint"      # User has an issue
+  - "feedback"       # User providing feedback
+  - "greeting"       # User saying hello/goodbye
+
+performance:
+  max_tokens: 512
+  max_concurrency: 10
+  gpu: false
+  num_threads: 4
+  batch_size: 1
+
+utcp:
+  tags:
+    - "intent"
+    - "classification"
+    - "attention"
+    - "gate"
+    - "auxiliary"
+  categories:
+    - "analysis"
+    - "analysis.intent"
+    - "classification"
+  use_cases:
+    - "Filter available tools based on user intent"
+    - "Route chitchat to conversational tools only"
+    - "Enable action tools only for command intents"
+    - "Detect help-seeking behavior for escalation"
+  avg_latency_ms: 40
+  cost_per_call: 0.0
+  queue_capacity: 100
+
+examples:
+  - input: "What's the weather like today?"
+    output:
+      label: "question"
+      score: 0.92
+  - input: "Please send an email to John"
+    output:
+      label: "command"
+      score: 0.95
+  - input: "How are you doing?"
+    output:
+      label: "chitchat"
+      score: 0.88
+  - input: "I need help with my account"
+    output:
+      label: "help"
+      score: 0.91

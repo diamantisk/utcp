@@ -1,0 +1,25 @@
+[package]
+name = "tool-prompt-manager"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "tool_prompt_manager"
+path = "src/main.rs"
+
+[dependencies]
+utcp-core = { path = "../utcp-core" }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+tonic = "0.12"
+prost = "0.13"
+prost-types = "0.13"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dashmap = "6"
+handlebars = "5"  # Template rendering
+chrono = "0.4"
+thiserror = "1"

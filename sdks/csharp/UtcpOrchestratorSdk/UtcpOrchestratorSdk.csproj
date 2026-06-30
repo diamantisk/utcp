@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.1;net6.0;net7.0;net8.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+
+    <PackageId>UtcpOrchestratorSdk</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>UTCP</Authors>
+    <Company>UTCP</Company>
+    <Description>C# SDK for UTCP Flow Orchestrator - Chat and workflow execution with WebSocket streaming</Description>
+    <PackageTags>utcp;orchestrator;chat;workflow;websocket;async</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/diamantisk/utcp_gateway</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/diamantisk/utcp_gateway</PackageProjectUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Net.WebSockets.Client" Version="4.3.2" />
+    <PackageReference Include="System.Text.Json" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>

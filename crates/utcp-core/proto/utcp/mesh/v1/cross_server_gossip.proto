@@ -1,0 +1,60 @@
+syntax = "proto3";
+package utcp.mesh.v1;
+
+import "google/protobuf/timestamp.proto";
+
+
+service MeshGossipV1 {
+  rpc Join(JoinRequest) returns (JoinResponse);
+  rpc Gossip(stream MeshMessage) returns (stream MeshMessage);
+  rpc GetMembership(GetMembershipRequest) returns (MembershipSnapshot);
+}
+
+message JoinRequest { string node_id = 1; string endpoint = 2; string version = 3; string dc = 4; string zone = 5; }
+message Peer { string node_id = 1; string endpoint = 2; string version = 3; string dc = 4; string zone = 5; google.protobuf.Timestamp seen_at = 6; }
+message JoinResponse { repeated Peer peers = 1; }
+message GetMembershipRequest {}
+
+message ToolInstance {
+  string tool_name = 1;
+  string instance_id = 2;
+  string endpoint = 3;
+  string version = 4;
+  string dc = 5;
+  string zone = 6;
+  uint32 max_concurrency = 7;
+  bool stateful = 8;
+  repeated string tags = 9;
+  google.protobuf.Timestamp lease_expires_at = 10;
+  enum EndpointKind { UNKNOWN = 0; WORKER = 1; GATEWAY = 2; }
+  EndpointKind endpoint_kind = 11; // clarifies what `endpoint` points to
+}
+message MembershipSnapshot { repeated Peer peers = 1; repeated ToolInstance tool_instances = 2; }
+
+message MeshMessage {
+  // Deduplication / loop-avoidance headers
+  string msg_id = 100;     // globally unique per message
+  string origin_id = 101;  // node_id of origin
+
+  oneof msg {
+    Ping ping = 1;
+    Ack ack = 2;
+    Suspect suspect = 3;
+    Confirm confirm = 4;
+    NodeHello hello = 5;
+    ToolUpsert tool_upsert = 6;
+    ToolRemove tool_remove = 7;
+    SessionRoute route = 8;
+    LoadReport load = 9;
+  }
+}
+
+message Ping { string from_id = 1; uint64 incarnation = 2; }
+message Ack  { string to_id = 1; uint64 incarnation = 2; }
+message Suspect { string node_id = 1; uint64 incarnation = 2; }
+message Confirm { string node_id = 1; uint64 incarnation = 2; }
+message NodeHello { Peer self = 1; repeated ToolInstance tools = 2; }
+message ToolUpsert { ToolInstance instance = 1; uint32 lease_seconds = 2; }
+message ToolRemove { string tool_name = 1; string instance_id = 2; }
+message SessionRoute { string tool_name = 1; string session_id = 2; string instance_id = 3; uint32 ttl_seconds = 4; }
+message LoadReport { string node_id = 1; double load_factor = 2; uint32 in_flight = 3; uint32 sessions = 4; }

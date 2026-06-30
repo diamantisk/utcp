@@ -1,0 +1,91 @@
+[package]
+name = "tool-storage"
+version = "1.0.0"
+edition = "2021"
+authors = ["Your Name <your.email@example.com>"]
+
+[[bin]]
+name = "tool-storage"
+path = "src/main.rs"
+
+[dependencies]
+# AWS S3 SDK (works for all S3-compatible providers)
+aws-config = { version = "1.5", optional = true }
+aws-sdk-s3 = { version = "1.55", optional = true }
+aws-credential-types = { version = "1.2", optional = true }
+
+# Azure Blob Storage
+azure_storage = { version = "0.20", optional = true }
+azure_storage_blobs = { version = "0.20", optional = true }
+azure_core = { version = "0.20", optional = true }
+
+# Google Cloud Storage
+google-cloud-storage = { version = "0.16", optional = true }
+google-cloud-auth = { version = "0.13", optional = true }
+
+# Async runtime
+tokio = { version = "1.40", features = ["full", "macros", "rt-multi-thread", "fs"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+
+# gRPC framework
+tonic = { version = "0.12.3", features = ["tls"] }
+tokio-stream = "0.1.17"
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# UUID generation
+uuid = { version = "1.10", features = ["v4", "v7", "serde"] }
+
+# Async trait support
+async-trait = "0.1"
+
+# Rhai scripting engine
+rhai = { version = "1.19", features = ["sync", "serde"] }
+
+# Lazy static initialization
+lazy_static = "1.4"
+
+# Protobuf types (for google.protobuf.Value)
+prost-types = "0.13"
+
+# URL encoding
+urlencoding = "2.1"
+
+# HTTP client (for local filesystem proxy uploads)
+reqwest = { version = "0.12", features = ["json", "multipart"] }
+
+# Date/time handling
+chrono = "0.4"
+
+# Hashing (for local filesystem ETag)
+md5 = "0.7"
+
+# Futures utilities
+futures = "0.3"
+
+# Time library (for Azure SAS)
+time = { version = "0.3", features = ["formatting", "parsing"] }
+
+# UTCP core (adjust path to match your project structure)
+utcp-core = { path = "../utcp-core" }
+
+[dev-dependencies]
+tokio-test = "0.4"
+tempfile = "3.8"
+
+[features]
+default = ["s3"]
+s3 = ["aws-config", "aws-sdk-s3", "aws-credential-types"]
+azure = ["azure_storage", "azure_storage_blobs", "azure_core"]
+gcs = ["google-cloud-storage", "google-cloud-auth"]
+all-backends = ["s3", "azure", "gcs"]

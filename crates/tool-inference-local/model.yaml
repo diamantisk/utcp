@@ -1,0 +1,110 @@
+# Single Model Configuration for tool-inference-local
+# Each instance runs ONE model and registers as ONE UTCP tool
+
+# Tool identification (required)
+tool_name: "sentiment.analyze.v1"
+description: "Real-time sentiment analysis for conversation flow. Returns sentiment label, confidence score, and emotion breakdown."
+
+# Model file (required)
+model:
+  # Model format: onnx | torchscript | safetensors | gguf
+  format: "onnx"
+
+  # Path to model file
+  path: "./models/distilbert-sentiment/model.onnx"
+
+  # Path to tokenizer (required for transformer models)
+  tokenizer: "./models/distilbert-sentiment/tokenizer.json"
+
+# Model type (required)
+# Options: classification | token-classification | sentiment | emotion | toxicity | intent | ner | custom
+type: "sentiment"
+
+# Output labels (for classification models)
+labels:
+  - "negative"
+  - "neutral"
+  - "positive"
+
+# Additional metadata for classification
+# For sentiment: emotion breakdown
+emotion_labels:
+  - "anger"
+  - "disappointment"
+  - "frustration"
+  - "joy"
+  - "satisfaction"
+
+# Performance settings
+performance:
+  # Maximum sequence length
+  max_tokens: 512
+
+  # Maximum concurrent requests
+  max_concurrency: 20
+
+  # Enable GPU acceleration (requires CUDA/TensorRT)
+  gpu: false
+
+  # Thread count for CPU inference
+  num_threads: 4
+
+  # Batch size for batching requests (experimental)
+  batch_size: 1
+
+# UTCP settings
+utcp:
+  # Tags for discovery
+  tags:
+    - "sentiment"
+    - "auxiliary"
+    - "conversation"
+    - "realtime"
+
+  # Categories for semantic search
+  categories:
+    - "nlp"
+    - "nlp.sentiment"
+    - "nlp.emotion"
+
+  # Use cases (LLM-friendly descriptions)
+  use_cases:
+    - "Analyze sentiment of user messages in real-time"
+    - "Detect emotional tone for adaptive responses"
+    - "Monitor conversation mood and adjust tone"
+    - "Identify frustrated or angry users for escalation"
+
+  # Estimated latency (ms)
+  avg_latency_ms: 5
+
+  # Cost per call (set to 0 for local models)
+  cost_per_call: 0.0
+
+  # Queue capacity
+  queue_capacity: 100
+
+# Example input/output for documentation
+examples:
+  - input:
+      text: "This service is terrible and I'm very frustrated!"
+    output:
+      sentiment: "negative"
+      confidence: 0.94
+      emotions:
+        anger: 0.7
+        disappointment: 0.5
+        frustration: 0.8
+        joy: 0.0
+        satisfaction: 0.0
+
+  - input:
+      text: "Everything works great, I'm very happy!"
+    output:
+      sentiment: "positive"
+      confidence: 0.97
+      emotions:
+        anger: 0.0
+        disappointment: 0.0
+        frustration: 0.0
+        joy: 0.9
+        satisfaction: 0.85

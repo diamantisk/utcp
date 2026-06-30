@@ -1,0 +1,87 @@
+# AWS SageMaker Real-time Endpoint
+# Tool: aws.chat.sagemaker-llama.v1
+# Purpose: Enterprise ML inference on AWS infrastructure
+
+tool_name: "aws.chat.sagemaker-llama.v1"
+description: "Custom LLM deployed on AWS SageMaker real-time endpoint."
+
+provider: "aws_sagemaker"
+model: "llama-chat-endpoint"  # Your SageMaker endpoint name
+
+# Endpoint URL format: https://runtime.sagemaker.<region>.amazonaws.com/endpoints/<endpoint-name>/invocations
+endpoint_url: "https://runtime.sagemaker.us-east-1.amazonaws.com/endpoints/llama-chat-endpoint/invocations"
+
+auth:
+  type: "aws_iam"
+  access_key_id: "${AWS_ACCESS_KEY_ID}"
+  secret_access_key: "${AWS_SECRET_ACCESS_KEY}"
+  region: "us-east-1"
+
+# Note: Full AWS IAM signature V4 not implemented in this simplified version.
+# For production, use AWS SDK or pre-signed URLs via API Gateway.
+
+task_type: "text-generation"
+timeout_ms: 30000
+max_retries: 3
+
+circuit_breaker:
+  failure_threshold: 5
+  success_threshold: 2
+  timeout_secs: 60
+
+utcp:
+  tags:
+    - "llm"
+    - "chat"
+    - "remote"
+    - "aws"
+    - "sagemaker"
+    - "enterprise"
+
+  categories:
+    - "inference.remote.text"
+    - "llm.chat"
+    - "cloud.aws"
+
+  use_cases:
+    - "Enterprise ML on AWS"
+    - "Integration with AWS services"
+    - "Custom fine-tuned models"
+    - "High-throughput inference"
+
+  avg_latency_ms: 400
+  cost_per_call: 0.0  # Charged per instance-hour, not per request
+  queue_capacity: 100
+  max_concurrency: 20
+
+default_params:
+  max_tokens: 1024
+  temperature: 0.7
+
+# SageMaker endpoint types:
+# 1. Real-time: Low latency, synchronous (<50ms overhead)
+#    - ml.g4dn.xlarge: $0.736/hour (1 GPU)
+#    - ml.p3.2xlarge: $3.825/hour (1 V100)
+#
+# 2. Serverless: Auto-scaling, pay per invocation
+#    - Memory: 1024-6144 MB
+#    - Pricing: $0.20 per hour per GB + inference time
+#
+# 3. Async: Batch processing (not covered here)
+
+# Setup:
+# 1. Train model (or use pre-trained)
+# 2. Create SageMaker endpoint with desired instance type
+# 3. Deploy model to endpoint
+# 4. Get endpoint URL from AWS Console
+# 5. Use IAM user with sagemaker:InvokeEndpoint permission
+
+# Usage (simplified - no IAM signature):
+# ENDPOINT_CONFIG=examples/aws-sagemaker-endpoint.yaml \
+# AWS_ACCESS_KEY_ID=AKIAXXXXX \
+# AWS_SECRET_ACCESS_KEY=xxxxxx \
+# cargo run -p tool-inference-remote
+
+# Production note:
+# For full IAM signature support, integrate AWS SDK for Rust
+# or use API Gateway with IAM authentication

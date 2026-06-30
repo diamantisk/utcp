@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: 'utcp-local'
+
+scrape_configs:
+  # UTCP Gateway metrics
+  - job_name: 'utcp-gateway'
+    static_configs:
+      - targets: ['gateway:9090']
+        labels:
+          service: 'gateway'
+          environment: 'docker'
+
+  # Prometheus self-monitoring
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']

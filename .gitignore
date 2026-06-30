@@ -1,0 +1,33 @@
+target/
+
+# OS/editor files
+.DS_Store
+.idea/
+.claude/
+.cursor/
+.windsurf/
+.codex/
+.agents/
+*.swp
+*.swo
+
+# Local environment
+.env
+.env.*
+!.env.sample
+
+# Rust build artifacts
+*.rlib
+*.so
+*.dylib
+*.dll
+
+# Node/Python build artifacts
+node_modules/
+dist/
+build/
+__pycache__/
+*.pyc
+
+# Local logs
+*.log

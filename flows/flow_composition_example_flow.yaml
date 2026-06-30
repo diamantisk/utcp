@@ -1,0 +1,313 @@
+flow:
+  name: flow_composition_example.v1
+  description: "Example flow demonstrating flow composition - calling sub-flows for modular task execution"
+  version: "1.0.0"
+  tags:
+    - example
+    - composition
+    - modular
+    - orchestration
+
+  inputs:
+    - name: research_topic
+      type: string
+      required: true
+      description: "Topic to research"
+
+    - name: depth
+      type: string
+      required: false
+      description: "Research depth: shallow, medium, deep (default: medium)"
+
+    - name: output_format
+      type: string
+      required: false
+      description: "Output format: text, markdown, json (default: markdown)"
+
+  outputs:
+    - name: report
+      type: string
+      description: "Final research report"
+    - name: metadata
+      type: object
+      description: "Metadata about the research process"
+
+  script: |
+    // ===== FLOW COMPOSITION EXAMPLE =====
+    //
+    // This flow demonstrates:
+    // 1. Breaking down complex tasks into reusable sub-flows
+    // 2. Calling flows from other flows with context.call_flow()
+    // 3. Passing parameters between flows
+    // 4. Aggregating results from multiple sub-flows
+    // 5. Modular architecture for maintainability
+    //
+    // Use Case: Research and Report Generation
+    // - Search web for information (sub-flow 1)
+    // - Analyze search results (sub-flow 2)
+    // - Generate summary report (sub-flow 3)
+
+    let utcp = context.utcp();
+    let topic = context.inputs.research_topic;
+    let depth = context.inputs.get("depth", "medium");
+    let output_format = context.inputs.get("output_format", "markdown");
+
+    context.log_info(`Starting research on: ${topic} (depth: ${depth})`);
+
+    // ===== PHASE 1: WEB SEARCH (SUB-FLOW 1) =====
+    context.emit_partial(#{
+      stage: "web_search",
+      topic: topic
+    });
+
+    context.log_info("Calling search sub-flow...");
+
+    // Call web search flow
+    let search_results = try {
+      context.call_flow("web_search.v1", #{
+        query: topic,
+        max_results: if depth == "deep" { 20 } else if depth == "shallow" { 5 } else { 10 },
+        filters: #{ language: "en", recent: true }
+      })
+    } catch (error) {
+      context.log_error(`Search flow failed: ${error}`);
+
+      // Fallback: use a simpler search
+      context.log_info("Falling back to basic search...");
+
+      utcp.invoke("google_search.v1", #{
+        query: topic,
+        num_results: 5
+      }).await_output()
+    };
+
+    let search_count = try {
+      json_get(search_results, "results", []).len()
+    } catch {
+      0
+    };
+
+    context.log_info(`Found ${search_count} search results`);
+
+    // ===== PHASE 2: DATA ANALYSIS (SUB-FLOW 2) =====
+    context.emit_partial(#{
+      stage: "analyze_data",
+      results_count: search_count
+    });
+
+    context.log_info("Calling analysis sub-flow...");
+
+    // Call data analysis flow
+    let analysis_result = try {
+      context.call_flow("data_analysis.v1", #{
+        data_source: search_results,
+        analysis_type: "sentiment_and_topics",
+        extract_keywords: true,
+        identify_themes: true
+      })
+    } catch (error) {
+      context.log_error(`Analysis flow failed: ${error}`);
+
+      // Fallback: basic analysis with LLM
+      context.log_info("Falling back to basic LLM analysis...");
+
+      let search_text = to_json(search_results);
+      let llm_result = utcp.invoke(context.get_llm(), #{
+        messages: [
+          #{
+            role: "system",
+            content: "You are a data analyst. Extract key themes and sentiments from the provided search results."
+          },
+          #{
+            role: "user",
+            content: `Analyze these search results:\n${search_text}`
+          }
+        ],
+        stream: false,
+        options: #{temperature: 0.3}
+      }).await_output();
+
+      #{ analysis: extract_text(llm_result) }
+    };
+
+    let key_themes = try {
+      json_get(analysis_result, "themes", [])
+    } catch {
+      []
+    };
+
+    context.log_info(`Identified ${key_themes.len()} key themes`);
+
+    // ===== PHASE 3: SUMMARY GENERATION (SUB-FLOW 3) =====
+    context.emit_partial(#{
+      stage: "generate_summary",
+      themes_count: key_themes.len()
+    });
+
+    context.log_info("Calling summary generation sub-flow...");
+
+    // Call summary generation flow
+    let summary_result = try {
+      context.call_flow("create_summary.v1", #{
+        source_data: search_results,
+        analysis_data: analysis_result,
+        format: output_format,
+        length: if depth == "deep" { "long" } else if depth == "shallow" { "short" } else { "medium" },
+        include_citations: true
+      })
+    } catch (error) {
+      context.log_error(`Summary flow failed: ${error}`);
+
+      // Fallback: generate summary with LLM
+      context.log_info("Falling back to basic summary generation...");
+
+      let context_text = `Search Results:\n${to_json(search_results)}\n\nAnalysis:\n${to_json(analysis_result)}`;
+      let llm_result = utcp.invoke(context.get_llm(), #{
+        messages: [
+          #{
+            role: "system",
+            content: `You are a research report writer. Generate a ${output_format} format summary.`
+          },
+          #{
+            role: "user",
+            content: `Create a research summary on "${topic}" based on:\n${context_text}`
+          }
+        ],
+        stream: false,
+        options: #{temperature: 0.7}
+      }).await_output();
+
+      #{ summary: extract_text(llm_result) }
+    };
+
+    let summary_text = try {
+      json_get(summary_result, "summary", "")
+    } catch {
+      summary_result.to_string()
+    };
+
+    context.log_info("Summary generation complete");
+
+    // ===== PHASE 4: AGGREGATE AND FORMAT FINAL REPORT =====
+    context.emit_partial(#{
+      stage: "finalize_report"
+    });
+
+    context.log_info("Aggregating final report...");
+
+    // Build final report with all sub-flow results
+    let report = if output_format == "json" {
+      to_json(#{
+        topic: topic,
+        depth: depth,
+        search_results: search_results,
+        analysis: analysis_result,
+        summary: summary_text
+      })
+    } else if output_format == "markdown" {
+      `# Research Report: ${topic}
+
+## Summary
+
+${summary_text}
+
+## Key Themes
+
+${key_themes.map(|t| `- ${t}`).join("\n")}
+
+## Search Results
+
+Found ${search_count} relevant sources.
+
+## Analysis Details
+
+${to_json(analysis_result)}
+
+---
+*Report generated using flow composition (3 sub-flows)*
+*Depth: ${depth} | Format: ${output_format}*
+`
+    } else {
+      // Plain text
+      `Research Report: ${topic}
+
+Summary:
+${summary_text}
+
+Key Themes: ${key_themes.join(", ")}
+
+Search Results: ${search_count} sources found
+
+Analysis: ${to_json(analysis_result)}
+
+---
+Report generated using flow composition (3 sub-flows)
+Depth: ${depth} | Format: ${output_format}
+`
+    };
+
+    context.log_info("Final report ready");
+
+    // ===== RETURN RESULTS =====
+    #{
+      report: report,
+      metadata: #{
+        topic: topic,
+        depth: depth,
+        output_format: output_format,
+        search_count: search_count,
+        themes_count: key_themes.len(),
+        sub_flows_used: [
+          "web_search.v1",
+          "data_analysis.v1",
+          "create_summary.v1"
+        ],
+        composition_benefits: [
+          "Modular architecture - each sub-flow is reusable",
+          "Easier testing - test sub-flows independently",
+          "Better maintainability - update sub-flows without touching parent",
+          "Parallel potential - could execute independent sub-flows in parallel",
+          "Fallback support - graceful degradation if sub-flows fail"
+        ]
+      }
+    }
+
+  config:
+    timeout_seconds: 180
+    default_llm: "ollama.chat.llama3.2-1b.v1"
+
+  # ===== SUB-FLOW DEFINITIONS =====
+  #
+  # In a real deployment, these would be separate flow files:
+  # - flows/web_search_flow.yaml
+  # - flows/data_analysis_flow.yaml
+  # - flows/create_summary_flow.yaml
+  #
+  # Example web_search.v1 flow:
+  #
+  # flow:
+  #   name: web_search.v1
+  #   inputs:
+  #     - name: query
+  #       type: string
+  #       required: true
+  #     - name: max_results
+  #       type: number
+  #       required: false
+  #   outputs:
+  #     - name: results
+  #       type: array
+  #   script: |
+  #     let utcp = context.utcp();
+  #     let results = utcp.invoke("google_search.v1", #{
+  #       query: context.inputs.query,
+  #       num_results: context.inputs.get("max_results", 10)
+  #     }).await_output();
+  #     #{ results: results }
+  #
+  # Benefits of Flow Composition:
+  # - **Reusability**: web_search.v1 can be called from many parent flows
+  # - **Testing**: Test search logic independently
+  # - **Maintainability**: Update search implementation without touching consumers
+  # - **Abstraction**: Parent flows don't need to know search implementation details
+  # - **Parallel Execution**: Could run search + cached analysis in parallel

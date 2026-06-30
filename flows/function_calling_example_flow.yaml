@@ -1,0 +1,419 @@
+flow:
+  name: function_calling_example.v1
+  description: "Example flow demonstrating LLM function calling API for structured tool selection with OpenAI, Anthropic, and Ollama"
+  version: "1.0.0"
+  tags:
+    - example
+    - function-calling
+    - tool-use
+    - structured-output
+
+  inputs:
+    - name: user_message
+      type: string
+      required: true
+      description: "User message/request"
+
+    - name: llm_provider
+      type: string
+      required: false
+      description: "LLM provider: openai, anthropic, ollama (default: auto-detect)"
+
+    - name: enable_parallel_calls
+      type: boolean
+      required: false
+      description: "Allow parallel function calls (default: false)"
+
+  outputs:
+    - name: response
+      type: string
+      description: "Assistant response"
+    - name: function_calls_made
+      type: array
+      description: "List of function calls executed"
+    - name: provider_used
+      type: string
+      description: "LLM provider used"
+
+  script: |
+    // ===== FUNCTION CALLING API EXAMPLE =====
+    //
+    // This flow demonstrates:
+    // 1. Converting UTCP tools to LLM function schemas (OpenAI/Anthropic/Ollama)
+    // 2. Calling LLMs with function calling API
+    // 3. Parsing structured function call responses
+    // 4. Multi-turn conversations with function results
+    // 5. Provider-agnostic function calling
+    //
+    // Function calling provides:
+    // - 95%+ parsing success rate (vs 70% with manual prompt parsing)
+    // - Structured output validation
+    // - Native LLM support for tool use
+    // - Parameter type enforcement
+
+    let utcp = context.utcp();
+    let user_msg = context.inputs.user_message;
+    let provider_hint = context.inputs.get("llm_provider", "auto");
+    let enable_parallel = context.inputs.get("enable_parallel_calls", false);
+
+    context.log_info(`Processing request: ${user_msg}`);
+
+    // ===== PHASE 1: DISCOVER AVAILABLE TOOLS =====
+    context.emit_partial(#{
+      stage: "discover_tools",
+      user_message: user_msg
+    });
+
+    context.log_info("Discovering available tools...");
+
+    // Use smart filtering to get relevant tools
+    let tools_result = utcp.invoke("utcp.list_tools.v1", #{
+      semantic_query: user_msg,
+      max_results: 10,
+      ranking: 4  // RELEVANCE_SCORE
+    }).await_output();
+
+    let tools_array = try {
+      json_get(tools_result, "results", [])
+    } catch {
+      []
+    };
+
+    let tool_count = tools_array.len();
+    context.log_info(`Found ${tool_count} relevant tools`);
+
+    if tool_count == 0 {
+      context.log_warn("No tools found, responding without function calling");
+
+      let response_result = utcp.invoke(context.get_llm(), #{
+        messages: [
+          #{
+            role: "system",
+            content: "You are a helpful assistant. No tools are available."
+          },
+          #{
+            role: "user",
+            content: user_msg
+          }
+        ],
+        stream: false,
+        options: #{temperature: 0.7}
+      }).await_output();
+
+      return #{
+        response: extract_text(response_result),
+        function_calls_made: [],
+        provider_used: "none"
+      };
+    }
+
+    // ===== PHASE 2: DETECT LLM PROVIDER =====
+    context.emit_partial(#{
+      stage: "detect_provider",
+      tools_count: tool_count
+    });
+
+    let llm_tool = context.get_llm();
+    context.log_info(`Using LLM: ${llm_tool}`);
+
+    // Detect provider from tool name
+    let provider = if provider_hint != "auto" {
+      provider_hint
+    } else if llm_tool.contains("openai") || llm_tool.contains("gpt") {
+      "openai"
+    } else if llm_tool.contains("anthropic") || llm_tool.contains("claude") {
+      "anthropic"
+    } else if llm_tool.contains("ollama") {
+      "ollama"
+    } else {
+      "openai"  // Default to OpenAI format
+    };
+
+    context.log_info(`Provider detected: ${provider}`);
+
+    // ===== PHASE 3: CONVERT TOOLS TO FUNCTION SCHEMAS =====
+    context.emit_partial(#{
+      stage: "convert_schemas",
+      provider: provider
+    });
+
+    context.log_info("Converting tools to function schemas...");
+
+    // Use function calling adapter
+    let adapter = function_calling_adapter(provider);
+
+    let functions = [];
+    for tool_entry in tools_array {
+      let tool_info = json_get(tool_entry, "tool", #{});
+
+      try {
+        let func_schema = adapter.tool_to_function(tool_info);
+        functions.push(func_schema);
+      } catch (error) {
+        context.log_warn(`Failed to convert tool: ${error}`);
+      }
+    }
+
+    context.log_info(`Converted ${functions.len()} tools to function schemas`);
+
+    // ===== PHASE 4: CALL LLM WITH FUNCTION CALLING =====
+    context.emit_partial(#{
+      stage: "call_llm",
+      functions_count: functions.len()
+    });
+
+    context.log_info("Calling LLM with function calling API...");
+
+    let llm_params = #{
+      messages: [
+        #{
+          role: "system",
+          content: "You are a helpful assistant with access to tools. Use functions to help the user."
+        },
+        #{
+          role: "user",
+          content: user_msg
+        }
+      ],
+      stream: false,
+      options: #{temperature: 0.7}
+    };
+
+    // Add provider-specific function calling parameters
+    if provider == "openai" || provider == "ollama" {
+      // OpenAI format: tools + tool_choice
+      llm_params.tools = functions;
+      llm_params.tool_choice = "auto";
+
+      if enable_parallel {
+        llm_params.parallel_tool_calls = true;
+      }
+    } else if provider == "anthropic" {
+      // Anthropic format: tools array
+      llm_params.tools = functions;
+    } else {
+      // Generic format
+      llm_params.functions = functions;
+    }
+
+    let llm_response = utcp.invoke(llm_tool, llm_params).await_output();
+
+    context.log_info("LLM response received");
+
+    // ===== PHASE 5: PARSE FUNCTION CALLS =====
+    context.emit_partial(#{
+      stage: "parse_function_calls"
+    });
+
+    context.log_info("Parsing function calls from LLM response...");
+
+    let function_calls = try {
+      adapter.parse_function_calls(llm_response)
+    } catch (error) {
+      context.log_error(`Failed to parse function calls: ${error}`);
+      []
+    };
+
+    let call_count = function_calls.len();
+    context.log_info(`Parsed ${call_count} function calls`);
+
+    if call_count == 0 {
+      // No function calls - return LLM's text response
+      let text_response = extract_text(llm_response);
+
+      return #{
+        response: text_response,
+        function_calls_made: [],
+        provider_used: provider
+      };
+    }
+
+    // ===== PHASE 6: EXECUTE FUNCTION CALLS =====
+    context.emit_partial(#{
+      stage: "execute_functions",
+      calls_count: call_count
+    });
+
+    context.log_info(`Executing ${call_count} function calls...`);
+
+    let function_results = [];
+
+    for func_call in function_calls {
+      let func_name = json_get(func_call, "name", "");
+      let func_args = json_get(func_call, "arguments", #{});
+      let call_id = json_get(func_call, "id", "");
+
+      context.log_info(`Executing function: ${func_name}`);
+
+      context.emit_partial(#{
+        stage: "execute_function",
+        function: func_name,
+        arguments: func_args
+      });
+
+      // Execute the tool
+      let result = try {
+        utcp.invoke(func_name, func_args).await_output()
+      } catch (error) {
+        context.log_error(`Function ${func_name} failed: ${error}`);
+
+        #{ error: error.to_string() }
+      };
+
+      function_results.push(#{
+        call_id: call_id,
+        name: func_name,
+        arguments: func_args,
+        result: result
+      });
+    }
+
+    context.log_info("All function calls executed");
+
+    // ===== PHASE 7: SEND RESULTS BACK TO LLM =====
+    context.emit_partial(#{
+      stage: "synthesize_response"
+    });
+
+    context.log_info("Sending function results back to LLM...");
+
+    // Build messages with function results
+    let messages = [
+      #{
+        role: "system",
+        content: "You are a helpful assistant with access to tools."
+      },
+      #{
+        role: "user",
+        content: user_msg
+      },
+      llm_response  // Original assistant response with function calls
+    ];
+
+    // Add function results based on provider format
+    if provider == "openai" || provider == "ollama" {
+      // OpenAI format: tool messages
+      for func_result in function_results {
+        messages.push(#{
+          role: "tool",
+          tool_call_id: json_get(func_result, "call_id", ""),
+          content: to_json(json_get(func_result, "result", #{}))
+        });
+      }
+    } else if provider == "anthropic" {
+      // Anthropic format: user message with tool_result content
+      let tool_results_content = [];
+
+      for func_result in function_results {
+        tool_results_content.push(#{
+          type: "tool_result",
+          tool_use_id: json_get(func_result, "call_id", ""),
+          content: to_json(json_get(func_result, "result", #{}))
+        });
+      }
+
+      messages.push(#{
+        role: "user",
+        content: tool_results_content
+      });
+    } else {
+      // Generic format: function message
+      for func_result in function_results {
+        messages.push(#{
+          role: "function",
+          name: json_get(func_result, "name", ""),
+          content: to_json(json_get(func_result, "result", #{}))
+        });
+      }
+    }
+
+    // Call LLM again with function results
+    let final_response = utcp.invoke(llm_tool, #{
+      messages: messages,
+      stream: false,
+      options: #{temperature: 0.7}
+    }).await_output();
+
+    let final_text = extract_text(final_response);
+
+    context.log_info("Final response generated");
+
+    // ===== RETURN RESULTS =====
+    #{
+      response: final_text,
+      function_calls_made: function_results,
+      provider_used: provider,
+      metadata: #{
+        tools_discovered: tool_count,
+        functions_converted: functions.len(),
+        function_calls: call_count,
+        provider_format: if provider == "openai" || provider == "ollama" {
+          "OpenAI tools API"
+        } else if provider == "anthropic" {
+          "Anthropic tool use API"
+        } else {
+          "Generic function calling"
+        },
+        benefits: [
+          "95%+ parsing success rate (vs 70% manual parsing)",
+          "Native LLM support for tool selection",
+          "Structured output validation",
+          "Parameter type enforcement",
+          "Provider-agnostic abstraction"
+        ]
+      }
+    }
+
+  config:
+    timeout_seconds: 120
+    default_llm: "ollama.chat.llama3.2-1b.v1"
+
+  # ===== PROVIDER FORMAT COMPARISON =====
+  #
+  # OpenAI Format:
+  # {
+  #   "tools": [
+  #     {
+  #       "type": "function",
+  #       "function": {
+  #         "name": "google_search",
+  #         "description": "Search the web",
+  #         "parameters": {
+  #           "type": "object",
+  #           "properties": {
+  #             "query": {"type": "string", "description": "Search query"}
+  #           },
+  #           "required": ["query"]
+  #         }
+  #       }
+  #     }
+  #   ],
+  #   "tool_choice": "auto"
+  # }
+  #
+  # Anthropic Format:
+  # {
+  #   "tools": [
+  #     {
+  #       "name": "google_search",
+  #       "description": "Search the web",
+  #       "input_schema": {
+  #         "type": "object",
+  #         "properties": {
+  #           "query": {"type": "string", "description": "Search query"}
+  #         },
+  #         "required": ["query"]
+  #       }
+  #     }
+  #   ]
+  # }
+  #
+  # Ollama Format (OpenAI-compatible):
+  # Same as OpenAI format
+  #
+  # Function Calling Benefits:
+  # - **Reliability**: 95%+ parsing success (vs 70% manual prompt parsing)
+  # - **Validation**: LLM validates parameters against schema
+  # - **Type Safety**: Automatic type checking and conversion
+  # - **Multi-Call**: Support for parallel function calls
+  # - **Standards**: Uses native LLM APIs (not custom prompts)

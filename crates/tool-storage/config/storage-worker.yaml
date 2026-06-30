@@ -1,0 +1,91 @@
+# Storage Worker Configuration
+# Multiple S3-compatible backends with different characteristics
+
+backends:
+  # AWS S3 Production (high performance, moderate cost)
+  - id: "aws-prod"
+    type: "s3"
+    endpoint: null  # null = use AWS default endpoints
+    region: "eu-central-1"
+    bucket: "podcasts-production"
+    credentials:
+      access_key_id: "${AWS_ACCESS_KEY_ID}"
+      secret_access_key: "${AWS_SECRET_ACCESS_KEY}"
+    max_file_size_bytes: 1073741824  # 1GB limit
+    allowed_content_types:
+      - "audio/mpeg"
+      - "audio/wav"
+      - "audio/ogg"
+      - "audio/flac"
+      - "video/mp4"
+      - "video/webm"
+    presigned_url_expiry_seconds: 900  # 15 minutes
+    cost_per_gb: 0.023  # USD per GB (for cost-based routing)
+    performance_tier: "high"
+    
+  # Hetzner Object Storage (cost-optimized, EU-based)
+  - id: "hetzner-eu"
+    type: "s3"
+    endpoint: "https://fsn1.your-objectstorage.com"
+    region: "fsn1"
+    bucket: "podcasts-archive"
+    credentials:
+      access_key_id: "${HETZNER_ACCESS_KEY}"
+      secret_access_key: "${HETZNER_SECRET_KEY}"
+    max_file_size_bytes: 5368709120  # 5GB limit
+    allowed_content_types: ["*/*"]  # Accept all types
+    presigned_url_expiry_seconds: 3600  # 1 hour
+    cost_per_gb: 0.005  # Much cheaper
+    performance_tier: "standard"
+    
+  # Cloudflare R2 (zero egress costs, good for CDN)
+  - id: "cloudflare-r2"
+    type: "s3"
+    endpoint: "https://YOUR_ACCOUNT_ID.r2.cloudflarestorage.com"
+    region: "auto"
+    bucket: "podcasts-cdn"
+    credentials:
+      access_key_id: "${R2_ACCESS_KEY_ID}"
+      secret_access_key: "${R2_SECRET_ACCESS_KEY}"
+    max_file_size_bytes: 5368709120  # 5GB
+    allowed_content_types: ["*/*"]
+    presigned_url_expiry_seconds: 1800  # 30 minutes
+    cost_per_gb: 0.015
+    performance_tier: "high"
+    
+  # Wasabi Hot Storage (cheap, unlimited egress)
+  - id: "wasabi-hot"
+    type: "s3"
+    endpoint: "https://s3.eu-central-1.wasabisys.com"
+    region: "eu-central-1"
+    bucket: "podcasts-backup"
+    credentials:
+      access_key_id: "${WASABI_ACCESS_KEY}"
+      secret_access_key: "${WASABI_SECRET_KEY}"
+    max_file_size_bytes: 10737418240  # 10GB
+    allowed_content_types: ["*/*"]
+    presigned_url_expiry_seconds: 3600
+    cost_per_gb: 0.0059  # Very cheap
+    performance_tier: "standard"
+    
+  # MinIO Local (development/testing only)
+  - id: "minio-dev"
+    type: "s3"
+    endpoint: "http://localhost:9000"
+    region: "us-east-1"
+    bucket: "dev-podcasts"
+    credentials:
+      access_key_id: "minioadmin"
+      secret_access_key: "minioadmin"
+    max_file_size_bytes: 104857600  # 100MB for dev
+    allowed_content_types: ["*/*"]
+    presigned_url_expiry_seconds: 600  # 10 minutes
+    cost_per_gb: 0.0
+    performance_tier: "dev"
+
+# Routing configuration
+routing:
+  default_backend: "aws-prod"
+  script_path: "scripts/backend_selector.rhai"
+  enable_hot_reload: true
+  hot_reload_interval_seconds: 60

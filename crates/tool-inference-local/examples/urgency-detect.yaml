@@ -1,0 +1,230 @@
+# Urgency Detection Model
+# Tool: urgency.detect.v1
+# Purpose: Detect urgency level for priority routing and escalation
+
+tool_name: "urgency.detect.v1"
+description: "RoBERTa-based urgency classifier. Detects urgency levels (low/medium/high/critical) from linguistic cues, repetition patterns, and emotional intensity for intelligent routing."
+
+model:
+  format: "onnx"
+  path: "./models/roberta-urgency-classifier/model.onnx"
+  tokenizer: "./models/roberta-urgency-classifier/tokenizer.json"
+
+type: "classification"
+
+labels:
+  - "low"       # Casual inquiry, no rush
+  - "medium"    # Standard request, normal priority
+  - "high"      # Important, needs prompt attention
+  - "critical"  # Emergency, immediate action required
+
+# Urgency indicators tracked
+urgency_indicators:
+  linguistic_cues:
+    - "urgent"
+    - "emergency"
+    - "immediately"
+    - "asap"
+    - "critical"
+    - "now"
+    - "help"
+    - "quickly"
+    - "right away"
+  emotional_intensity:
+    - "Frustration level"
+    - "Anxiety level"
+    - "Panic level"
+  repetition_patterns:
+    - "Multiple exclamation marks"
+    - "ALL CAPS usage"
+    - "Repeated words"
+
+performance:
+  max_tokens: 256
+  max_concurrency: 50
+  gpu: false
+  num_threads: 4
+  batch_size: 1
+
+utcp:
+  tags:
+    - "urgency"
+    - "priority"
+    - "routing"
+    - "auxiliary"
+    - "escalation"
+  categories:
+    - "nlp.classification"
+    - "conversation.routing"
+    - "support.triage"
+  use_cases:
+    - "Prioritize support tickets by urgency"
+    - "Route critical cases to human agents immediately"
+    - "Adjust SLA timers based on urgency level"
+    - "Escalate high-urgency cases automatically"
+  avg_latency_ms: 5
+  cost_per_call: 0.0
+  queue_capacity: 200
+
+examples:
+  - input:
+      text: "Just wanted to check on the status of my order when you have time"
+    output:
+      urgency: "low"
+      confidence: 0.91
+      indicators:
+        linguistic_cues: []
+        emotional_intensity: "low"
+        repetition_patterns: false
+      latency_ms: 5
+
+  - input:
+      text: "I need help updating my account information"
+    output:
+      urgency: "medium"
+      confidence: 0.88
+      indicators:
+        linguistic_cues: ["need"]
+        emotional_intensity: "medium"
+        repetition_patterns: false
+      latency_ms: 5
+
+  - input:
+      text: "My payment failed and I can't access my account! This is really urgent!"
+    output:
+      urgency: "high"
+      confidence: 0.93
+      indicators:
+        linguistic_cues: ["urgent", "can't"]
+        emotional_intensity: "high"
+        repetition_patterns: true  # Exclamation marks
+      latency_ms: 5
+
+  - input:
+      text: "EMERGENCY!!! My credit card was just charged 3 times!!! I need this fixed NOW!!!"
+    output:
+      urgency: "critical"
+      confidence: 0.96
+      indicators:
+        linguistic_cues: ["EMERGENCY", "NOW", "need"]
+        emotional_intensity: "critical"
+        repetition_patterns: true  # ALL CAPS + multiple !!!
+      latency_ms: 5
+
+  - input:
+      text: "I can't log in and I'm losing money every minute this continues! Please help immediately!"
+    output:
+      urgency: "critical"
+      confidence: 0.95
+      indicators:
+        linguistic_cues: ["can't", "immediately", "losing money"]
+        emotional_intensity: "critical"
+        repetition_patterns: false
+      latency_ms: 5
+
+# Fine-tuning Guide:
+# Train RoBERTa on labeled support tickets with urgency levels
+# Features to include:
+#   - Text content (primary)
+#   - Punctuation patterns (!!!, CAPS)
+#   - Word repetition
+#   - Time-sensitive keywords
+#   - Emotional intensity (from emotion model)
+#
+# Dataset structure:
+# {
+#   "text": "message content",
+#   "urgency": "low|medium|high|critical",
+#   "response_time_expected": "hours|minutes|immediate"
+# }
+
+# Startup:
+# MODEL_CONFIG=examples/urgency-detect.yaml cargo run -p tool-inference-local
+
+# Orchestrator Integration:
+# ```rhai
+# // Detect urgency and route accordingly
+# let urgency = invoke_tool("urgency.detect.v1", #{text: user_message});
+#
+# // Critical cases: Immediate human escalation
+# if urgency.urgency == "critical" {
+#     return invoke_tool("emergency.escalate.v1", #{
+#         message: user_message,
+#         urgency: urgency,
+#         priority: "immediate",
+#         alert_level: "high"
+#     });
+# }
+#
+# // High urgency: Priority queue
+# if urgency.urgency == "high" {
+#     return invoke_tool("support.priority_queue.v1", #{
+#         message: user_message,
+#         urgency: urgency,
+#         max_wait_time: 300  // 5 minutes max
+#     });
+# }
+#
+# // Medium: Standard processing
+# if urgency.urgency == "medium" {
+#     return invoke_tool("support.standard_queue.v1", #{
+#         message: user_message,
+#         urgency: urgency,
+#         max_wait_time: 3600  // 1 hour max
+#     });
+# }
+#
+# // Low: Automated response or delayed queue
+# return invoke_tool("support.automated_response.v1", #{
+#     message: user_message,
+#     urgency: urgency
+# });
+# ```
+
+# Advanced Integration with Other Auxiliary Models:
+# ```rhai
+# // Combine urgency with sentiment and intent for smart routing
+# let analysis = parallel([
+#     || invoke_tool("urgency.detect.v1", #{text: msg}),
+#     || invoke_tool("sentiment.analyze.v1", #{text: msg}),
+#     || invoke_tool("intent.classify.v1", #{text: msg})
+# ]);
+#
+# let urgency = analysis[0];
+# let sentiment = analysis[1];
+# let intent = analysis[2];
+#
+# // Critical + negative sentiment = highest priority
+# if urgency.urgency == "critical" && sentiment.sentiment == "negative" {
+#     priority_score = 100;
+# }
+#
+# // High urgency + cancel intent = retention flow
+# if urgency.urgency == "high" && intent.label == "cancel_subscription" {
+#     return retention_flow_high_priority(...);
+# }
+# ```
+
+# SLA Management:
+# ```rhai
+# // Adjust SLA timers based on urgency
+# let sla_target = match urgency.urgency {
+#     "critical" => 5,      // 5 minutes
+#     "high" => 30,         // 30 minutes
+#     "medium" => 240,      // 4 hours
+#     "low" => 1440         // 24 hours
+# };
+#
+# create_ticket(#{
+#     message: user_message,
+#     urgency: urgency.urgency,
+#     sla_minutes: sla_target,
+#     escalation_trigger: sla_target * 0.8  // Escalate at 80% of SLA
+# });
+# ```
+
+# Metrics & Analytics:
+# - Track urgency distribution (% critical, high, medium, low)
+# - Measure response time by urgency level
+# - Identify false positives (low urgency marked as critical)
+# - Calculate SLA compliance by urgency tier

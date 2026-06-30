@@ -1,0 +1,45 @@
+# Git
+.git
+.gitignore
+
+# Build artifacts
+target/
+**/*.rs.bk
+*.pdb
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Docker
+docker-compose.yml
+.dockerignore
+Dockerfile*
+
+# Documentation
+*.md
+docs/
+
+# CI/CD
+.github/
+
+# Temporary files
+*.log
+*.tmp
+.DS_Store
+
+# Backup files
+*.bak
+*.bak2
+*.bak3
+
+# Local config
+.env
+.env.local
+*.local.json
+
+# Test files
+**/tests/

@@ -1,0 +1,268 @@
+syntax = "proto3";
+package utcp.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+
+
+message ValidationError { string field = 1; string expected_type = 2; string received_type = 3; string message = 4; }
+message Error {
+  enum ErrorType { UNKNOWN = 0; VALIDATION_ERROR = 1; TOOL_FAILURE = 2; NOT_FOUND = 3; UNAUTHORIZED = 4; TIMEOUT = 5; RATE_LIMITED = 6; CANCELLED = 7; }
+  ErrorType type = 1; string message = 2; repeated ValidationError details = 3; string code = 4;
+}
+
+message Parameter {
+  enum Type { UNKNOWN = 0; STRING = 1; INTEGER = 2; FLOAT = 3; BOOLEAN = 4; ARRAY = 5; MAP = 6; OBJECT = 7; BYTES = 8; }
+  string name = 1; Type type = 2; bool required = 3; string description = 4; repeated Constraint constraints = 5; google.protobuf.Value default_value = 6; string example = 7;
+}
+message Constraint {
+  oneof rule { Numeric numeric = 1; Regex regex = 2; Enum enum = 3; Length length = 4; }
+  message Numeric { double min = 1; bool min_inclusive = 2; double max = 3; bool max_inclusive = 4; }
+  message Regex { string pattern = 1; }
+  message Enum { repeated string values = 1; }
+  message Length { uint32 min = 1; uint32 max = 2; }
+}
+message Example { map<string, google.protobuf.Value> parameters = 1; map<string, google.protobuf.Value> result = 2; string description = 3; }
+message ErrorGuide { string code = 1; string technical_desc = 2; string fix_suggestion = 3; }
+message ToolCapabilities {
+  bool supports_streaming = 1;
+  bool supports_cancellation = 2;
+  bool supports_batch = 3;
+  bool stateful = 4;
+  bool requires_auth = 5;
+  uint32 max_batch_size = 6;
+  uint32 max_concurrency = 7;
+  uint32 queue_capacity = 8; // max queued invocations per tool (gateway-enforced)
+  enum DropStrategy {
+    DROP_REJECT = 0;      // reject new requests (RATE_LIMITED)
+    DROP_OLDEST = 1;      // drop oldest queued
+    DROP_LOW_PRIORITY = 2;// drop lowest priority first
+  }
+  DropStrategy drop_strategy = 9;
+  bool priority_support = 10; // gateway may honor StartInvocation.priority
+}
+message CostModel { string unit = 1; double price_per_unit = 2; string currency = 3; }
+message ToolInterface {
+  repeated Parameter input_params = 1;
+  repeated Parameter output_params = 2;
+  repeated Example examples = 3;
+  repeated ErrorGuide error_guides = 4;
+  string description = 5;
+}
+
+message AccessPolicy {
+  enum Visibility {
+    PUBLIC = 0;
+    TENANT_SCOPED = 1;
+    PRIVATE_KEY = 2;
+  }
+  Visibility visibility = 1;
+  repeated string allow_tenants = 2;  // applies when TENANT_SCOPED
+  repeated string required_keys = 3;  // applies when PRIVATE_KEY (ids or secrets)
+}
+
+// Enhanced metadata for semantic search and smart filtering
+message ToolMetadataV2 {
+  // Hierarchical categories (e.g., "search", "search.web", "search.images")
+  repeated string categories = 1;
+
+  // Synonyms and alternate names for better keyword matching
+  repeated string keywords = 2;
+
+  // Natural language use cases for semantic matching
+  repeated string use_cases = 3;
+
+  // Usage statistics for ranking (updated by gateway)
+  uint64 invocation_count = 4;
+  double avg_success_rate = 5;  // 0.0-1.0
+  google.protobuf.Timestamp last_used = 6;
+}
+
+message ToolInfo {
+  string name = 1;
+  string version = 2;
+  ToolCapabilities capabilities = 3;
+  ToolInterface interface = 4;
+  map<string, string> metadata = 5;
+  repeated string tags = 6;
+  repeated string safety_tags = 7;
+  CostModel cost_model = 8;
+  string provider = 9;
+  AccessPolicy access = 10;
+  ToolMetadataV2 metadata_v2 = 11;  // Enhanced metadata for smart filtering
+}
+
+message RegisterToolRequest { ToolInfo tool = 1; string instance_id = 2; string endpoint = 3; uint32 lease_seconds = 4; string dc = 5; string zone = 6; }
+message RegisterToolResponse { string assigned_instance_id = 1; uint32 lease_seconds = 2; google.protobuf.Timestamp expires_at = 3; }
+message RenewLeaseRequest { string instance_id = 1; uint32 lease_seconds = 2; }
+message RenewLeaseResponse { google.protobuf.Timestamp expires_at = 1; }
+message DeregisterToolRequest { string instance_id = 1; }
+message DeregisterToolResponse {}
+
+enum RankingStrategy {
+  RANKING_UNSPECIFIED = 0;
+  ALPHABETICAL = 1;           // sort by name A-Z
+  USAGE_FREQUENCY = 2;        // most-used first (requires metadata_v2.invocation_count)
+  LAST_USED = 3;              // recently used first (requires metadata_v2.last_used)
+  RELEVANCE_SCORE = 4;        // semantic similarity score (future: requires embeddings)
+}
+
+message ListToolsRequest {
+  string query = 1;                     // keyword search (name, description)
+  repeated string include_tags = 2;     // must have all these tags
+  repeated string exclude_tags = 3;     // must not have any of these tags
+
+  // Enhanced filtering
+  string semantic_query = 4;            // natural language query (searches categories, keywords, use_cases)
+  uint32 max_results = 5;               // limit returned tools (0 = unlimited)
+  RankingStrategy ranking = 6;          // how to sort results
+  bool include_usage_stats = 7;         // include metadata_v2 in response
+}
+
+message ToolResult {
+  ToolInfo tool = 1;
+  double relevance_score = 2;           // 0.0-1.0 (currently based on keyword matches)
+  string match_reason = 3;              // "keyword", "category", "use_case", "tag"
+}
+
+message ListToolsResponse {
+  repeated ToolResult results = 1;      // tools with scoring and match reasons
+  uint32 total_available = 2;           // total tools before max_results limit
+}
+message GetToolInfoRequest { string tool_name = 1; }
+
+message ToolEvent { enum Type { ADDED = 0; UPDATED = 1; REMOVED = 2; } Type type = 1; ToolInfo tool = 2; string instance_id = 3; }
+message WatchToolsRequest { string query = 1; repeated string include_tags = 2; repeated string exclude_tags = 3; }
+
+message StartInvocation {
+  string tool_name = 1;
+  string session_id = 2;
+  map<string, google.protobuf.Value> parameters = 3;
+  string idempotency_key = 4;
+  string trace_id = 5;
+  string tenant = 6;
+  uint32 timeout_ms = 7;
+  uint32 priority = 8;   // 0=highest priority; honored if capabilities.priority_support
+  string tool_key = 9;   // optional shared secret for PRIVATE_KEY tools
+}
+message UploadChunk { bytes data = 1; string mime = 2; uint32 seq = 3; bool eof = 4; }
+message Cancel { string reason = 1; }
+message Heartbeat { uint64 at_millis = 1; }
+
+message InvokeClientMsg { oneof msg { StartInvocation start = 1; UploadChunk upload = 2; Cancel cancel = 3; Heartbeat hb = 4; } }
+message Started { string invocation_id = 1; string session_id = 2; }
+message Partial { oneof payload { string tokens = 1; bytes chunk = 2; google.protobuf.Struct delta = 3; } float progress = 4; }
+message Log { string level = 1; string message = 2; map<string, string> fields = 3; }
+message Output { map<string, google.protobuf.Value> data = 1; }
+message Failure { Error error = 1; }
+message Metrics { uint32 queue_ms = 1; uint32 run_ms = 2; }
+message Deferred {
+  string resume_token = 1;           // {base64(jwt_session)}.{resume_id}
+  string reason = 2;                 // Human-readable reason (e.g., "Awaiting approval")
+  int64 estimated_completion_ms = 3; // Estimated wait time (-1 = unknown)
+  int64 ttl_seconds = 4;             // How long state will be preserved
+  map<string, google.protobuf.Value> metadata = 5; // Tool-specific data (suggested_next_steps, auto_chain)
+}
+
+message InvokeServerMsg { oneof msg { Started started = 1; Partial partial = 2; Log log = 3; Output output = 4; Failure failure = 5; Metrics metrics = 6; Deferred deferred = 7; } }
+
+message ParkContextRequest { string session_id = 1; string key = 2; google.protobuf.Struct data = 3; }
+message ParkContextResponse { bool success = 1; string message = 2; }
+message FetchContextRequest { string session_id = 1; string key = 2; }
+message FetchContextResponse { bool found = 1; google.protobuf.Struct data = 2; string message = 3; }
+message DeleteContextRequest { string session_id = 1; string key = 2; }
+message DeleteContextResponse { bool success = 1; string message = 2; }
+
+// Resumable invocations
+message ResumeInvocationRequest {
+  string resume_token = 1;
+  map<string, google.protobuf.Value> resume_data = 2;  // User-provided resume data (e.g., approval decision)
+}
+message ResumeInvocationResponse {
+  bool success = 1;
+  string message = 2;
+  string invocation_id = 3;  // New invocation ID for resumed execution
+}
+
+message GetInvocationStatusRequest {
+  string resume_token = 1;
+}
+message InvocationStatus {
+  enum State {
+    UNKNOWN = 0;
+    RUNNING = 1;
+    DEFERRED = 2;
+    COMPLETED = 3;
+    FAILED = 4;
+    EXPIRED = 5;
+  }
+  State state = 1;
+  string tool_name = 2;
+  google.protobuf.Timestamp deferred_at = 3;
+  google.protobuf.Timestamp expires_at = 4;
+  map<string, google.protobuf.Value> metadata = 5;
+}
+
+service UTCPServiceV1 {
+  rpc RegisterTool(RegisterToolRequest) returns (RegisterToolResponse);
+  rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
+  rpc DeregisterTool(DeregisterToolRequest) returns (DeregisterToolResponse);
+  rpc ListTools(ListToolsRequest) returns (ListToolsResponse);
+  rpc GetToolInfo(GetToolInfoRequest) returns (ToolInfo);
+  rpc WatchTools(WatchToolsRequest) returns (stream ToolEvent);
+  rpc Invoke(stream InvokeClientMsg) returns (stream InvokeServerMsg);
+
+  // Resumable invocations
+  rpc ResumeInvocation(ResumeInvocationRequest) returns (ResumeInvocationResponse);
+  rpc GetInvocationStatus(GetInvocationStatusRequest) returns (InvocationStatus);
+}
+
+service ContextStoreV1 {
+  rpc ParkContext(ParkContextRequest) returns (ParkContextResponse);
+  rpc FetchContext(FetchContextRequest) returns (FetchContextResponse);
+  rpc DeleteContext(DeleteContextRequest) returns (DeleteContextResponse);
+}
+// -----------------------------
+// Tool Runtime (tools maintain gRPC streams to the gateway)
+// -----------------------------
+message WorkerHello {
+  ToolInfo tool = 1;
+  string instance_id = 2;
+  uint32 max_concurrency = 3; // open this many streams if you want K slots
+  uint32 lease_seconds = 4;
+  string endpoint_hint = 5; // optional informational only
+}
+
+message WorkerAssign {
+  string invocation_id = 1;
+  StartInvocation start = 2;
+}
+
+message WorkerServerMsg {
+  oneof msg {
+    WorkerAssign assign = 1; // server -> tool: start working on this invocation
+    Cancel cancel = 2;       // forward client cancel
+    UploadChunk upload = 3;  // forward client upload chunks
+    Heartbeat hb = 4;        // optional keepalive
+  }
+}
+
+message WorkerClientMsg {
+  oneof msg {
+    WorkerHello hello = 1;   // tool -> server (first frame)
+    Heartbeat hb = 2;        // keepalive
+    Started started = 3;     // tool -> server → forwarded to client
+    Partial partial = 4;     // tool -> server → forwarded to client
+    Log log = 5;             // tool -> server → forwarded to client
+    Output output = 6;       // tool -> server → forwarded to client (terminal)
+    Failure failure = 7;     // tool -> server → forwarded to client (terminal)
+    Metrics metrics = 8;     // tool -> server → forwarded to client
+  }
+}
+
+service ToolRuntimeV1 {
+  // Tools connect here and keep the stream open. The server assigns work by
+  // sending `WorkerServerMsg.assign`. One stream == one execution slot.
+  rpc Work(stream WorkerClientMsg) returns (stream WorkerServerMsg);
+}

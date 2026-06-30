@@ -1,0 +1,9 @@
+# Ignore audio files (too large for git)
+*.mp3
+*.wav
+*.m4a
+*.aac
+*.flac
+
+# But keep example outputs
+!expected_output.json

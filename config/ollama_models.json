@@ -1,0 +1,25 @@
+{
+  "tools": {
+    "ollama.chat.llama3.2-1b.v1": {
+      "enabled": true,
+      "kind": "chat",
+      "model": "llama3.2:1b",
+      "description": "Ollama model llama3.2:1b",
+      "llm_description": "Compact llama3.2 1B model for orchestration.",
+      "tags": [
+        "ollama",
+        "model:llama3.2-1b",
+        "family:llama3",
+        "size:1b"
+      ],
+      "default_params": {
+        "stream": true,
+        "options": {
+          "temperature": 0.6,
+          "num_ctx": 4096,
+          "num_predict": 512
+        }
+      }
+    }
+  }
+}

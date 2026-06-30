@@ -1,0 +1,50 @@
+[package]
+name = "tool-embedding"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "tool_embedding"
+path = "src/main.rs"
+
+[dependencies]
+# UTCP
+utcp-core.workspace = true
+
+# gRPC
+tonic.workspace = true
+prost.workspace = true
+prost-types.workspace = true
+
+# Async
+tokio.workspace = true
+tokio-stream.workspace = true
+async-trait.workspace = true
+
+# Data structures
+dashmap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# Utilities
+uuid.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+
+# HTTP client for API providers
+reqwest = { version = "0.12", features = ["json"] }
+
+# Embedding providers
+fastembed = { version = "4", optional = true }
+
+# Rhai scripting (for smart selection logic)
+rhai = { version = "1.19", features = ["sync", "serde"] }
+
+# Cache for results
+moka = { version = "0.12", features = ["future"] }
+
+[features]
+default = ["fastembed-provider"]
+fastembed-provider = ["fastembed"]

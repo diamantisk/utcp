@@ -1,0 +1,89 @@
+flow:
+  name: suspend_resume_poc.v1
+  description: |
+    Proof-of-concept for flow suspension and resumption.
+    Demonstrates basic suspend → resume cycle with state preservation.
+  version: "1.0.0"
+  tags:
+    - poc
+    - suspend
+    - resume
+
+  inputs:
+    - name: user_name
+      type: string
+      required: true
+      description: "User's name"
+
+    - name: task
+      type: string
+      required: true
+      description: "Task to perform"
+
+  outputs:
+    - name: result
+      type: string
+      description: "Result message"
+    - name: execution_path
+      type: string
+      description: "Whether this was initial or resumed"
+
+  script: |
+    // ===== PROOF-OF-CONCEPT: SUSPEND & RESUME =====
+
+    context.log_info("=== Suspend/Resume POC Started ===");
+    context.log_info(`User: ${context.inputs.user_name}, Task: ${context.inputs.task}`);
+
+    // Check if this is a resumed execution
+    if (context.is_resumed()) {
+        context.log_info("✅ Flow RESUMED!");
+
+        // Get resume data
+        let resume_data = context.get_resume_data();
+        context.log_info(`Resume data keys: ${resume_data.keys()}`);
+
+        // Extract approval decision
+        let approved = resume_data.get("approved", false);
+        let approver = resume_data.get("approver", "unknown");
+
+        if (approved) {
+            context.log_info(`Approved by: ${approver}`);
+
+            return #{
+                result: `Task '${context.inputs.task}' was approved by ${approver} and completed!`,
+                execution_path: "resumed_approved"
+            };
+        } else {
+            context.log_info(`Rejected by: ${approver}`);
+
+            return #{
+                result: `Task '${context.inputs.task}' was rejected by ${approver}`,
+                execution_path: "resumed_rejected"
+            };
+        }
+
+    } else {
+        context.log_info("📋 Flow initial execution - suspending for approval");
+
+        // Prepare context to save
+        let suspend_context = #{
+            user_name: context.inputs.user_name,
+            task: context.inputs.task,
+            suspended_at: timestamp()
+        };
+
+        // Suspend the flow
+        let token = context.defer("Waiting for approval", suspend_context);
+
+        context.log_info(`Flow suspended with token: ${token}`);
+        context.log_info("To resume, call ResumeFlow with:");
+        context.log_info(`  token: ${token}`);
+        context.log_info(`  resume_data: {"approved": true, "approver": "Alice"}`);
+
+        return #{
+            result: `Flow suspended. Resume token: ${token}`,
+            execution_path: "suspended",
+            resume_token: token,
+            instructions: "Call ResumeFlow gRPC endpoint with this token and resume_data"
+        };
+    }

@@ -1,0 +1,62 @@
+# NVIDIA NIM - Llama 3 8B
+# Tool: nvidia.chat.llama3-8b.v1
+# Purpose: Optimized inference on NVIDIA infrastructure
+
+tool_name: "nvidia.chat.llama3-8b.v1"
+description: "Llama 3 8B via NVIDIA NIM. GPU-optimized inference with low latency."
+
+provider: "nvidia_nim"
+model: "meta/llama3-8b-instruct"
+
+auth:
+  type: "api_key"
+  key: "${NVIDIA_API_KEY}"
+
+task_type: "text-generation"
+timeout_ms: 15000
+max_retries: 3
+
+circuit_breaker:
+  failure_threshold: 5
+  success_threshold: 2
+  timeout_secs: 60
+
+utcp:
+  tags:
+    - "llm"
+    - "chat"
+    - "remote"
+    - "nvidia"
+    - "gpu-optimized"
+    - "low-latency"
+
+  categories:
+    - "inference.remote.text"
+    - "llm.chat"
+    - "llm.optimized"
+
+  use_cases:
+    - "Low-latency chat applications"
+    - "GPU-optimized inference"
+    - "Enterprise-grade LLM serving"
+
+  avg_latency_ms: 300
+  cost_per_call: 0.0002
+  queue_capacity: 200
+  max_concurrency: 20
+
+default_params:
+  max_tokens: 512
+  temperature: 0.7
+  top_p: 0.95
+
+# NVIDIA NIM features:
+# - Optimized for NVIDIA GPUs (TensorRT, Triton)
+# - Very low latency (<300ms for 8B models)
+# - Enterprise support and SLAs
+# - Self-hosted or NVIDIA-hosted options
+
+# Usage:
+# ENDPOINT_CONFIG=examples/nvidia-nim-llama3.yaml \
+# NVIDIA_API_KEY=nvapi-xxxxx \
+# cargo run -p tool-inference-remote

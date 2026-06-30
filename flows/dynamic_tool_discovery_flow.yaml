@@ -1,0 +1,283 @@
+flow:
+  name: dynamic_tool_discovery.v1
+  description: "Abstract flow that discovers and selects tools dynamically based on capabilities"
+  version: "1.0.0"
+  tags:
+    - dynamic
+    - adaptive
+    - capability-based
+    - llm-orchestrated
+
+  inputs:
+    - name: task_description
+      type: string
+      required: true
+      description: "Natural language description of what needs to be done"
+
+    - name: max_tools
+      type: number
+      required: false
+      description: "Maximum number of tools to discover"
+
+    - name: min_relevance
+      type: number
+      required: false
+      description: "Minimum relevance score for tool selection (0.0-1.0)"
+
+  outputs:
+    - name: result
+      type: object
+    - name: tools_discovered
+      type: array
+    - name: execution_trace
+      type: array
+
+  script: |
+    let task = context.inputs.task_description;
+    let max_tools_raw = context.inputs.get("max_tools", 5);
+    let min_relevance_raw = context.inputs.get("min_relevance", 0.2);
+
+    // Coerce optional numeric inputs into usable values
+    let max_tools = if type_of(max_tools_raw) == "int" && max_tools_raw > 0 {
+      max_tools_raw
+    } else {
+      5
+    };
+
+    let min_relevance = 0.2;
+    if type_of(min_relevance_raw) == "float" {
+      min_relevance = min_relevance_raw;
+    } else if type_of(min_relevance_raw) == "int" {
+      min_relevance = min_relevance_raw * 1.0;
+    } else if type_of(min_relevance_raw) == "map" {
+      let candidate = min_relevance_raw.get("number_value", ());
+      if candidate != () {
+        min_relevance = candidate;
+      } else {
+        let alt_candidate = min_relevance_raw.get("numberValue", ());
+        if alt_candidate != () {
+          min_relevance = alt_candidate;
+        }
+      }
+    }
+
+    if min_relevance < 0.0 {
+      min_relevance = 0.0;
+    }
+    if min_relevance > 1.0 {
+      min_relevance = 1.0;
+    }
+
+    context.log_info("Dynamic tool discovery for: " + task);
+
+    // =================================================================
+    // STEP 1: Discover relevant tools using semantic search
+    // =================================================================
+    context.emit_partial(#{
+      stage: "discovering_tools",
+      task: task
+    });
+
+    // Call UTCP ListTools with semantic query
+    //
+    // SMART FILTERING BEST PRACTICES:
+    // ✅ Use semantic_query for natural language matching
+    // ✅ Limit results with max_results to save context/tokens
+    // ✅ Use ranking: 4 (RELEVANCE_SCORE) for best matches first
+    // ✅ Add include_tags/exclude_tags for category filtering
+    // ✅ Set include_usage_stats for popularity-based decisions
+    //
+    // BAD: context.list_tools(#{}) → Returns ALL tools (wasteful!)
+    // GOOD: Targeted search with filters (example below)
+
+    let list_result = context.list_tools(#{
+      semantic_query: task,           // Natural language matching
+      max_results: max_tools,          // Limit results (default: 5)
+      ranking: 4,                      // RELEVANCE_SCORE = most relevant first
+      include_usage_stats: true,       // Get popularity metrics
+
+      // Optional: Add tag filters for category-based discovery
+      // include_tags: ["llm", "translation"],  // Only LLM translation tools
+      // exclude_tags: ["deprecated", "beta"],  // Skip old/experimental
+
+      // Optional: Keyword fallback if semantic fails
+      // query: "translate",            // Keyword search
+    });
+
+    context.log_info("UTCP returned " + list_result.total_available + " tools");
+
+    let raw_results = list_result.get("results", []);
+
+    // Filter tools by relevance score
+    let discovered = [];
+    for tool_result in raw_results {
+      let score = tool_result.relevance_score;
+      if score >= min_relevance {
+        discovered.push(#{
+          name: tool_result.tool.name,
+          description: tool_result.tool.interface.description,
+          relevance_score: score,
+          match_reason: tool_result.match_reason,
+          tags: tool_result.tool.tags,
+          capabilities: tool_result.tool.capabilities
+        });
+      }
+    }
+
+    if discovered.is_empty() && raw_results.len() > 0 {
+      context.log_warn(
+        "No tools met relevance threshold (" + min_relevance + "). Falling back to top match."
+      );
+
+      let fallback = raw_results[0];
+      discovered.push(#{
+        name: fallback.tool.name,
+        description: fallback.tool.interface.description,
+        relevance_score: fallback.relevance_score,
+        match_reason: fallback.match_reason,
+        tags: fallback.tool.tags,
+        capabilities: fallback.tool.capabilities
+      });
+    }
+
+    context.log_info("Filtered to " + discovered.len() + " relevant tools");
+
+    if discovered.is_empty() {
+      return #{
+        result: #{error: "No relevant tools found"},
+        tools_discovered: [],
+        execution_trace: []
+      };
+    }
+
+    // =================================================================
+    // STEP 2: Use LLM to decide which tool(s) to use and how
+    // =================================================================
+    context.emit_partial(#{
+      stage: "planning",
+      discovered_count: discovered.len()
+    });
+
+    // Format discovered tools for LLM
+    let tools_list = "";
+    for tool in discovered {
+      tools_list += "- " + tool.name + " (" + tool.relevance_score + ")\n";
+      tools_list += "  Description: " + tool.description + "\n";
+      tools_list += "  Match: " + tool.match_reason + "\n\n";
+    }
+
+    let planning_prompt = "Task: " + task
+        + "\n\nAvailable Tools:\n" + tools_list
+        + "\n\nChoose the BEST tool to accomplish this task.\nRespond ONLY with the exact tool name, nothing else.";
+
+    let utcp = context.utcp();
+    let llm_choice = utcp.invoke("ollama.chat.llama3.2-1b.v1", #{
+      messages: [
+        #{role: "system", content: "You are a tool selection expert. Respond only with the exact tool name."},
+        #{role: "user", content: planning_prompt}
+      ],
+      stream: false,
+      options: #{temperature: 0.1}
+    }).await_output();
+
+    context.log_info("LLM decision raw: " + llm_choice.to_string());
+
+    let chosen_tool_name_raw = if type_of(llm_choice) == "map" {
+      let message_block = llm_choice.message;
+      if message_block != () && type_of(message_block) == "map" {
+        let message_content = message_block.content;
+        if message_content != () {
+          message_content.to_string()
+        } else if llm_choice.text != () {
+          llm_choice.text.to_string()
+        } else {
+          llm_choice.to_string()
+        }
+      } else if llm_choice.text != () {
+        llm_choice.text.to_string()
+      } else {
+        llm_choice.to_string()
+      }
+    } else {
+      llm_choice.to_string()
+    };
+
+    let chosen_tool_name = chosen_tool_name_raw;
+
+    context.log_info("LLM selected tool: " + chosen_tool_name);
+
+    // Find the chosen tool in discovered list
+    let chosen_tool = ();
+    for tool in discovered {
+      if tool.name == chosen_tool_name || tool.name.contains(chosen_tool_name) {
+        chosen_tool = tool;
+        break;
+      }
+    }
+
+    if chosen_tool == () {
+      context.log_warn("LLM chose unknown tool, using highest relevance");
+      chosen_tool = discovered[0];  // Fallback to highest relevance
+    }
+
+    // =================================================================
+    // STEP 3: Execute the chosen tool
+    // =================================================================
+    context.emit_partial(#{
+      stage: "executing",
+      tool: chosen_tool.name
+    });
+
+    context.log_info("Executing: " + chosen_tool.name);
+
+    // Invoke the tool (params depend on tool type)
+    let tool_params = #{};  // TODO: LLM should also provide params
+
+    let tool_invocation = utcp.invoke(chosen_tool.name, tool_params);
+
+    // Stream results
+    let chunks = [];
+    for chunk in tool_invocation.stream() {
+      chunks.push(chunk.data);
+      context.emit_partial(#{
+        stage: "streaming",
+        tool: chosen_tool.name,
+        chunk: chunk.data
+      });
+    }
+
+    let tool_output = tool_invocation.await_output();
+
+    context.log_info("Tool execution complete");
+
+    // =================================================================
+    // Return comprehensive result
+    // =================================================================
+    #{
+      result: tool_output,
+      tools_discovered: discovered,
+      execution_trace: [
+        #{
+          step: "discovery",
+          tools_found: list_result.total_available,
+          tools_filtered: discovered.len()
+        },
+        #{
+          step: "selection",
+          chosen_tool: chosen_tool.name,
+          relevance: chosen_tool.relevance_score
+        },
+        #{
+          step: "execution",
+          tool: chosen_tool.name,
+          output_preview: tool_output.to_string()
+        }
+      ],
+      metadata: #{
+        min_relevance_used: min_relevance,
+        max_tools_requested: max_tools
+      }
+    }
+
+  config:
+    timeout_seconds: 180
